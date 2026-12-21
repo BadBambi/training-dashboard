@@ -29,6 +29,10 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
 - **Workouts are heart-rate based**, so they work without a power meter.
 - **Nothing reaches your calendar or bike computer** until you tap Approve.
 
+## Build it with Claude
+
+Rather do it by conversation? [docs/build-with-claude.md](docs/build-with-claude.md) has a prompt that has Claude Code interview you, write your config and walk you through Cloudflare, step by step.
+
 ## What you need
 
 - A Cloudflare account (the free plan is enough) with a domain on it.
@@ -150,6 +154,10 @@ npx wrangler dev
 - Workers AI models are smaller than frontier models, and the free tier has a daily allowance. The coach keeps answers short, and planning does not rely on the model.
 - Coaching rules are general guidance, not medical advice.
 - If you show Garmin data, Garmin's brand guidelines ask for attribution. The dashboard adds "Derived in part from Garmin device data" when your device name contains "Garmin".
+
+## Credits
+
+Inspired by the [Athlete AI community](https://www.skool.com/athlete-ai-community).
 
 ## License
 
