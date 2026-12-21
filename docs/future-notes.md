@@ -34,7 +34,24 @@ Ideas for later versions. Nothing here is built yet.
 
 **POPIA:** health data is "special personal information" under POPIA. Today each person hosts their own copy, so they are their own responsible party. If we ever host it for other people, we'd need upfront, specific consent, a personal information impact assessment, and care with cross-border transfers. Get legal advice before doing that.
 
-## 3. Other ideas
+## 3. Daily coach (next feature branch: `feature/daily-coach`)
+
+From the "AI training beginners guide": the jobs a good coach does every day and every week, built into the dashboard.
+
+- **Readiness call each morning.** Go hard, go easy or rest, with the reason. Based on the acute to chronic load ratio (7 days against 28, from your own history), plus HRV and resting heart rate trends when they exist, stacked hard days and heart-rate drift. Keep it to one line on a normal day, and give the full reasoning only when something needs attention.
+- **Planned against done.** Each week, compare the approved plan with the rides you actually did: hit, missed, shortened or swapped. Feed that into the next proposed week, so the plan starts from where you really are.
+- **A volume cap.** Never plan more than about 10% more riding time than you did last week. If the phase asks for more, hold it back and say why.
+- **A clear "why" for key sessions.** Name the limiter each key session is there to fix.
+- **Fuel and pace with the maths shown:** carbs per hour (about 60 g, up to 90 g with glucose-fructose mixes), fluid of 0.4 to 0.8 L an hour, sodium scaled to sweat, and pacing by segment from the GPX profile. Label anything that's an estimate.
+- **Ride analysis:** aerobic decoupling (heart rate drifting against speed) on long rides, time in zone against the plan, and where time was lost in a race.
+- **Coaching philosophy:** an interview, plus research on coaches you admire, saved as your coaching style. The weekly planner and the AI then follow it.
+- **Race research:** finisher reports, weather history and course demands for each A and B race, saved with the race.
+- **Claude Code skills in the repo:** `plan-my-week`, `weekly-review`, `recovery-check` and `fuel-and-pace` in `.claude/skills/`, which read the dashboard's API, so people who use Claude Code get the same coach in chat.
+- **Limits stay written in:** sharp pain or pain that changes how you move is a stop sign, anything medical goes to a professional, and if your body disagrees with a green light, your body wins.
+
+Data sources: intervals.icu already gathers Garmin, Wahoo, Coros, Strava, Oura and Whoop, so no Strava API setup is needed.
+
+## 4. Other ideas
 
 - **Style picker:** a few looks (photo with frosted cards, light, dark, high contrast) and an accent colour, saved in config.
 - **Choose screens:** let people hide screens they don't use.
