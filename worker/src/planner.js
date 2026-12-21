@@ -26,7 +26,7 @@ const S = {
   long: (m, extra = '') => ({ name: 'Long ride', sport: 'Ride', mins: m, steps: extra === 'tempo' ? `- 20m Z1 HR\n- ${m - 75}m Z2 HR\n\nMain set 3x\n- 12m Z3 HR\n- 3m Z2 HR\n\n- 10m Z1 HR` : extra === 'finish' ? `- 15m Z1 HR\n- ${m - 45}m Z2 HR\n- 20m Z3 HR\n- 10m Z1 HR` : `- 15m Z1 HR\n- ${m - 25}m Z2 HR\n- 10m Z1 HR`, why: extra === 'tempo' ? 'Long Z2 with tempo blocks late in the ride, when you are already tired, like the second half of a race.' : 'Your weekly long ride: builds the endurance for your longest races. Eat and drink on it the way you will in races.' }),
   groupRide: m => ({ name: 'Fast group ride', sport: 'Ride', mins: m, steps: `- 20m Z2 HR\n\nMain set 2x\n- 20m Z4 HR\n- 10m Z2 HR\n\n- ${m - 80}m Z2 HR`, why: 'Road race simulation: ride with a fast bunch, practise drafting, wheel-following and eating at speed. Two 20-minute hard blocks at the front.' }),
   backToBack: m => ({ name: 'Long MTB day', sport: 'MountainBikeRide', mins: m, steps: `- 20m Z1 HR\n- ${m - 30}m Z2 HR\n- 10m Z1 HR`, why: 'Back-to-back long days build the durability that multi-day and long races need.' }),
-  race: r => ({ name: r.name, sport: r.sport || 'Ride', mins: Math.round((r.km || 60) / 20 * 60), steps: '', why: `${r.priority} race. ${r.goal || ''} ${r.reasoning || ''}`.trim() })
+  race: r => ({ name: r.name, sport: r.sport || 'Ride', mins: /^\d+:\d\d$/.test(r.goalTime || '') ? (+r.goalTime.split(':')[0]) * 60 + (+r.goalTime.split(':')[1]) : Math.round((r.km || 60) / 20 * 60), steps: '', why: `${r.priority} race. ${r.goal || ''} ${r.reasoning || ''}`.trim() })
 };
 
 // ---------- the playbook ----------
