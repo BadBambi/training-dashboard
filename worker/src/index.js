@@ -267,6 +267,8 @@ export default {
         if (url.pathname === '/api/race/gpx') { await F.saveGpx(env, body); return json({ ok: true }); }
         if (url.pathname === '/api/race/pacing') return json({ text: await F.pacing(env, String(body.name), today(env)) });
         if (url.pathname === '/api/marker') { await F.addMarker(env, body); return json({ ok: true, markers: await F.listMarkers(env) }); }
+        if (url.pathname === '/api/leave') { try { return json({ ok: true, leave: await F.saveLeave(env, body) }); } catch (e) { return json({ error: e.message }, 400); } }
+        if (url.pathname === '/api/leave/delete') return json({ ok: true, leave: await F.deleteLeave(env, body) });
         if (url.pathname === '/api/marker/remove') { await F.removeMarker(env, Number(body.id)); return json({ ok: true, markers: await F.listMarkers(env) }); }
         if (url.pathname === '/api/check') {
           await env.DB.prepare('INSERT OR REPLACE INTO checks (d,item,done,at) VALUES (?,?,?,?)').bind(today(env), String(body.item).slice(0, 100), body.done ? 1 : 0, new Date().toISOString()).run();

@@ -147,3 +147,28 @@ HR zone tops Z1-Z7: ${(z.hr || []).join(', ')}, LTHR ${z.lthr}, max ${z.maxHr}. 
   await setConfig(env, 'pacing:' + name, { d: today, text });
   return text;
 }
+
+// ---------- time off: leave and public holidays, saved in the config row in D1 ----------
+const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+export async function saveLeave(env, b) {
+  const from = String(b.from || ''), to = String(b.to || b.from || ''), label = String(b.label || '').trim().slice(0, 80);
+  const kind = ['booked', 'holiday', 'family'].includes(b.kind) ? b.kind : 'booked';
+  if (!isDate(from) || !isDate(to) || to < from) throw new Error('Pick a start and end date');
+  if (!label) throw new Error('Give it a label, such as Family holiday');
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+  let pto = 0;
+  if (kind === 'booked') { for (let i = 0; i < days; i++) { const w = new Date(Date.parse(from) + i * 864e5).getUTCDay(); if (w && w < 6) pto++; } }
+  if (b.pto !== undefined && b.pto !== '') pto = Math.max(0, Math.min(60, Math.round(+b.pto) || 0));
+  const cfg = await getConfig(env, 'static', {});
+  const leave = (cfg.leave || []).filter(l => !(l.from === from && l.label === label));
+  leave.push({ from, to, label, kind, pto, note: String(b.note || '').slice(0, 200) || undefined });
+  cfg.leave = leave.sort((a, b) => a.from.localeCompare(b.from));
+  await setConfig(env, 'static', cfg);
+  return cfg.leave;
+}
+export async function deleteLeave(env, b) {
+  const cfg = await getConfig(env, 'static', {});
+  cfg.leave = (cfg.leave || []).filter(l => !(l.from === String(b.from) && l.label === String(b.label)));
+  await setConfig(env, 'static', cfg);
+  return cfg.leave;
+}

@@ -34,7 +34,7 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
 - A Cloudflare account (the free plan is enough) with a domain on it.
 - Optional: Cloudflare Zero Trust (free for up to 50 users) if you'd rather sign in with Google, GitHub or an email code than a password.
 - An intervals.icu account, connected to Garmin, Wahoo or another source.
-- Node.js 18+ and Python 3 on your computer.
+- Node.js 18 or later on your computer.
 
 ## Setup
 
@@ -70,7 +70,7 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
 
 6. **Build and load your config.**
    ```bash
-   cd .. && python3 build.py && cd worker
+   cd .. && node build.mjs && cd worker
    npx wrangler d1 execute training-dashboard --remote --file schema.sql
    npx wrangler d1 execute training-dashboard --remote --file seed.sql
    ```
@@ -87,7 +87,31 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
    ```
    Open your hostname, sign in, and tap **Sync now** to pull a year of history.
 
-Whenever you change `config.json`, run `python3 build.py` and the `seed.sql` step again.
+After the first install your config lives in D1. Add races, leave and public holidays, travel and rest days in the dashboard. Re-running the `seed.sql` step replaces the saved config with your `config.json`, so only do it on purpose.
+
+## Deploy on every push (optional)
+
+Cloudflare can build and deploy straight from your fork, so you never deploy by hand. Your settings stay in Cloudflare as build variables, not in the repo.
+
+1. Do the setup above once, so the Worker, its database, its lock and its secrets exist.
+2. In the Cloudflare dashboard, open the Worker, go to **Settings → Builds** and connect your GitHub fork.
+3. Set:
+   - **Root directory:** `worker`
+   - **Build command:** `node ../build.mjs`
+   - **Deploy command:** `npx wrangler deploy`
+4. Under **Build variables**, add:
+
+   | Variable | Value |
+   |---|---|
+   | `WORKER_NAME` | the Worker's name, exactly as it appears in Cloudflare |
+   | `D1_DATABASE_NAME` | your database name |
+   | `D1_DATABASE_ID` | your database ID |
+   | `HOSTNAME` | your dashboard's hostname |
+   | `TZ_OFFSET_MIN` | minutes ahead of UTC, such as `120` |
+   | `ACCESS_TEAM` | only if you use Cloudflare Access |
+   | `ACCESS_AUD` | only if you use Cloudflare Access |
+
+The build writes `wrangler.jsonc` from these. Each push to your production branch then deploys, and your data and secrets stay as they are.
 
 ## Run it locally
 
