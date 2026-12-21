@@ -96,9 +96,10 @@ Cloudflare can build and deploy straight from your fork, so you never deploy by 
 1. Do the setup above once, so the Worker, its database, its lock and its secrets exist.
 2. In the Cloudflare dashboard, open the Worker, go to **Settings → Builds** and connect your GitHub fork.
 3. Set:
-   - **Root directory:** `worker`
-   - **Build command:** `node ../build.mjs`
-   - **Deploy command:** `npx wrangler deploy`
+   - **Root directory:** leave blank (the top of the repo)
+   - **Build command:** `node build.mjs`
+   - **Deploy command:** `cd worker && npx wrangler deploy`
+   - **Branch control:** production branch `main`, and untick non-production branch builds (preview links are off, so they can't deploy)
 4. Under **Build variables**, add:
 
    | Variable | Value |
