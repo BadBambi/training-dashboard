@@ -1,0 +1,109 @@
+{
+  "_readme": "Copy this file to config.json and make it yours. Everything here is a fictional example. config.json is git-ignored so your details stay on your machine and in your own Cloudflare database.",
+  "athlete": {
+    "name": "Alex Example",
+    "initials": "AE",
+    "sex": "female",
+    "birthYear": 1985,
+    "weightKg": 64,
+    "sports": "road and gravel cyclist",
+    "device": "a bike computer with a heart-rate strap",
+    "powerMeter": false,
+    "location": { "place": "Girona", "lat": 41.98, "lon": 2.82 },
+    "notes": [
+      "knee niggle after long climbs, so keep seated climbing cadence above 70",
+      "works office hours, so weekday sessions are 90 minutes or less"
+    ]
+  },
+  "devices": { "garmin": "Bike computer" },
+  "zones": {
+    "hr": [125, 140, 148, 158, 163, 168, 180],
+    "lthr": 159,
+    "maxHr": 180,
+    "ftp": 200,
+    "power": [55, 75, 90, 105, 120, 150]
+  },
+  "races": [
+    {
+      "name": "Spring Gravel Classic",
+      "short": "Gravel Classic",
+      "date": "2027-03-06",
+      "priority": "C",
+      "sport": "Ride",
+      "km": 70,
+      "goal": "Ride it hard as a training day",
+      "reasoning": "A long hard training day. No taper, ride at tempo and finish strong.",
+      "venue": { "place": "Banyoles", "lat": 42.12, "lon": 2.77, "start": "08:30" }
+    },
+    {
+      "name": "City Road Tour 110 km",
+      "short": "Road Tour",
+      "date": "2027-04-25",
+      "priority": "B",
+      "sport": "Ride",
+      "km": 110,
+      "goalTime": "3:15",
+      "goal": "Under 3 hours 15",
+      "reasoning": "Spring goal. Wants to ride with a fast group the whole way.",
+      "venue": { "place": "Girona", "lat": 41.98, "lon": 2.82, "start": "07:30" }
+    },
+    {
+      "name": "Mountain Stage Race",
+      "short": "Stage Race",
+      "date": "2027-09-12",
+      "priority": "A",
+      "sport": "MountainBikeRide",
+      "km": 450,
+      "goal": "Finish all five stages strong",
+      "reasoning": "The season goal. Five days of long climbs, so back-to-back durability matters more than top speed.",
+      "venue": { "place": "Puigcerdà", "lat": 42.43, "lon": 1.93, "start": "08:00" }
+    }
+  ],
+  "season": {
+    "from": "2027-01-04",
+    "to": "2027-09-19",
+    "phases": [
+      { "name": "Base", "type": "base", "from": "2027-01-04", "to": "2027-02-14", "focus": "Build the weekly riding back up, mostly endurance" },
+      { "name": "Build", "type": "build", "from": "2027-02-15", "to": "2027-03-28", "focus": "Threshold and VO2 work, with the gravel race as a hard training day" },
+      { "name": "Road speed", "type": "speed", "from": "2027-03-29", "to": "2027-04-25", "focus": "Race-pace work for the road tour, then taper", "key": true },
+      { "name": "Recover", "type": "recover", "from": "2027-04-26", "to": "2027-05-02", "focus": "Easy riding after the tour" },
+      { "name": "Stage base", "type": "stageBase", "from": "2027-05-03", "to": "2027-06-27", "focus": "Volume and back-to-back weekends" },
+      { "name": "Stage build", "type": "stageBuild", "from": "2027-06-28", "to": "2027-08-15", "focus": "Long back-to-back days and threshold climbing" },
+      { "name": "Peak and taper", "type": "peak", "from": "2027-08-16", "to": "2027-09-19", "focus": "Last big block, then taper", "key": true }
+    ]
+  },
+  "leave": [
+    { "from": "2027-04-02", "to": "2027-04-05", "label": "Easter weekend", "pto": 0, "kind": "holiday" },
+    { "from": "2027-07-19", "to": "2027-07-23", "label": "Summer training week", "pto": 5, "kind": "booked", "note": "Long days in the mountains" },
+    { "from": "2027-12-25", "to": "2027-12-25", "label": "Family day", "pto": 0, "kind": "family" }
+  ],
+  "leaveIdeas": [
+    { "from": "2027-08-23", "to": "2027-08-27", "label": "Peak block", "pto": 5, "why": "Back-to-back long days three weeks before the stage race" }
+  ],
+  "checklist": ["Some exercise each day", "Stretch for 10 minutes"],
+  "memory": {
+    "goals": [
+      { "k": "Road Tour", "q": "I want to finish the road tour in under 3 hours 15." },
+      { "k": "Stage Race", "q": "I want to finish every stage of the stage race feeling strong." }
+    ],
+    "notes": [
+      { "k": "Knee", "q": "My left knee gets sore after long seated climbs at low cadence." }
+    ],
+    "plans": [
+      { "k": "Nutrition", "t": "Maintain weight, about 2,100 kcal a day" }
+    ]
+  },
+  "nutrition": {
+    "target": { "kcal": 2100, "avg": 2100, "protein": [100, 130], "carbs": 280, "fatMin": 45, "tags": ["Maintain"] },
+    "math": "About 1,400 kcal resting x 1.3 for daily activity, plus the calories of rides you finish.",
+    "diet": "",
+    "avoid": "",
+    "raceFoodNote": "Race food ideas: bananas, rice cakes, boiled potatoes, gels or drink mix.",
+    "howto": ["2 eggs, toast and a flat white for breakfast"]
+  },
+  "health": {
+    "rhr": { "normal": [50, 58] },
+    "weight": { "v": 64, "d": "2027-01-01", "src": "config.json" },
+    "weightGoal": "Hold"
+  }
+}

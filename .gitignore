@@ -1,0 +1,14 @@
+# Your own details and keys: never commit these
+config.json
+background.jpg
+worker/wrangler.jsonc
+worker/wrangler.jsonc.bak
+worker/.dev.vars
+.env*
+
+# Build output
+worker/public/
+worker/seed.sql
+worker/.wrangler/
+node_modules/
+.DS_Store

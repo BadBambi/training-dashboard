@@ -1,1 +1,113 @@
-# training-dashboard
+# Training dashboard
+
+A private training dashboard and AI coach for cyclists, running on the free tier of your own Cloudflare account.
+
+It pulls your rides from [intervals.icu](https://intervals.icu), plans your weeks backwards from your races, and puts the planned workouts on your bike computer through intervals.icu. You can chat to the coach, log meals, and give feedback after each ride. It all sits behind Cloudflare Access, so only you can open it.
+
+## What you get
+
+- **Today:** form, this week's riding, race countdown, last ride map, a daily coach note and your daily checklist.
+- **Health:** resting heart rate, weight, heart-rate zones and an ease-off check once sleep and HRV data arrive.
+- **Workouts:** a proposed week of heart-rate workouts that you approve before anything is sent, feedback (RPE and feel), power bests once you ride with watts, and a year in review.
+- **Nutrition:** type a meal in plain words and Workers AI estimates the macros against your targets.
+- **Race plan:** season timeline, race-day card with GPX elevation profile, pacing advice, a 16-day forecast, a fuelling plan, and travel and rest days.
+- **Coach:** chat, standing instructions, the coaching rules, and a weekly patterns summary.
+- **Phone:** install it on your home screen as a web app.
+
+## How it works
+
+```
+Browser ──▶ Cloudflare Access (your login) ──▶ Worker
+                                                 ├─ static page (worker/public)
+                                                 ├─ /api/*  ──▶ D1 database
+                                                 │           ──▶ Workers AI (free models)
+                                                 │           ──▶ intervals.icu API
+                                                 └─ cron: sync every 3 h, weekly summary on Mondays
+```
+
+- **Planning** is rule-based ([worker/src/planner.js](worker/src/planner.js)): each season phase in your config has a `type` (base, build, speed, recover, camp, stageBase, stageBuild, peak) with weekly hours, key sessions and a fitness ramp. Workers AI only adjusts the week for your standing instructions, your race reasoning or a chat request.
+- **Workouts are heart-rate based**, so they work without a power meter.
+- **Nothing reaches your calendar or bike computer** until you tap Approve.
+
+## What you need
+
+- A Cloudflare account (the free plan is enough) with a domain on it.
+- Cloudflare Zero Trust (free for up to 50 users) for the Access login.
+- An intervals.icu account, connected to Garmin, Wahoo or another source.
+- Node.js 18+ and Python 3 on your computer.
+
+## Setup
+
+1. **Make your config.** Copy the example and fill in your own athlete details, zones, races, season phases and leave. Your copy is git-ignored.
+   ```bash
+   cp config.example.json config.json
+   ```
+   Add a `background.jpg` next to it if you want a photo behind the dashboard (optional, also git-ignored).
+
+2. **Sign in to Cloudflare** and note your account ID.
+   ```bash
+   cd worker && npx wrangler login && npx wrangler whoami
+   ```
+
+3. **Create the database.**
+   ```bash
+   npx wrangler d1 create training-dashboard
+   ```
+
+4. **Make your Worker config.** Copy the example and fill in every value marked `CHANGE`: account ID, hostname, database ID, time zone offset and Access team name.
+   ```bash
+   cp wrangler.example.jsonc wrangler.jsonc
+   ```
+
+5. **Set up the Access lock** in the Zero Trust dashboard: Access → Applications → Add a self-hosted application for your hostname, with a policy that allows only your email or identity provider. Copy its **Application Audience (AUD) Tag** into `ACCESS_AUD` in `wrangler.jsonc`. The Worker also checks this token itself and refuses every API request until it is set.
+
+6. **Build and load your config.**
+   ```bash
+   cd .. && python3 build.py && cd worker
+   npx wrangler d1 execute training-dashboard --remote --file schema.sql
+   npx wrangler d1 execute training-dashboard --remote --file seed.sql
+   ```
+
+7. **Add your intervals.icu keys as secrets.** Find them in intervals.icu under Settings → Developer Settings. Wrangler asks for each value, so they never sit in a file.
+   ```bash
+   npx wrangler secret put INTERVALS_API_KEY
+   npx wrangler secret put INTERVALS_ATHLETE_ID
+   ```
+
+8. **Deploy.**
+   ```bash
+   npx wrangler deploy
+   ```
+   Open your hostname, sign in through Access, and tap **Sync now** to pull a year of history.
+
+Whenever you change `config.json`, run `python3 build.py` and the `seed.sql` step again.
+
+## Run it locally
+
+```bash
+cd worker
+cp wrangler.jsonc wrangler.jsonc.bak   # keep your real one
+printf 'DEV=1\n' > .dev.vars              # skips the Access check, local only
+npx wrangler d1 execute training-dashboard --local --file schema.sql
+npx wrangler d1 execute training-dashboard --local --file seed.sql
+npx wrangler dev
+```
+
+`DEV=1` turns off the Access check, so never set it on a deployed Worker. Workers AI always runs remotely, even in local dev.
+
+## Privacy
+
+- Your config, keys and Cloudflare IDs live only in git-ignored files (`config.json`, `wrangler.jsonc`, `.dev.vars`) and in your own Cloudflare account.
+- intervals.icu keys are Worker secrets.
+- There is no public `workers.dev` address and no preview URLs. Pages are `noindex`.
+- Weather comes from [Open-Meteo](https://open-meteo.com) using the race venue or home coordinates in your config. Use a town rather than your home address.
+
+## Notes
+
+- Workers AI models are smaller than frontier models, and the free tier has a daily allowance. The coach keeps answers short, and planning does not rely on the model.
+- Coaching rules are general guidance, not medical advice.
+- If you show Garmin data, Garmin's brand guidelines ask for attribution. The dashboard adds "Derived in part from Garmin device data" when your device name contains "Garmin".
+
+## License
+
+MIT, see [LICENSE](LICENSE).
