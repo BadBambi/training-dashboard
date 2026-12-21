@@ -204,13 +204,32 @@ async function buildData(env) {
   return data;
 }
 
+// ---------- password lock (when Cloudflare Access isn't used) ----------
+const sha = async t => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
+async function passwordOk(req, env) {
+  const h = req.headers.get('authorization') || '';
+  if (!h.startsWith('Basic ')) return false;
+  let pass = '';
+  try { pass = new TextDecoder().decode(Uint8Array.from(atob(h.slice(6)), c => c.charCodeAt(0))).split(':').slice(1).join(':'); } catch { return false; }
+  const [a, b] = await Promise.all([sha(pass), sha(env.DASHBOARD_PASSWORD)]);
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
 // ---------- router ----------
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
-    const who = await verifyAccess(req, env);
-    if (!who) return json({ error: 'Not signed in through Cloudflare Access' }, 403);
+    // Two ways to lock the dashboard: Cloudflare Access (ACCESS_AUD set) or a password (DASHBOARD_PASSWORD secret).
+    if (!env.ACCESS_AUD && env.DEV !== '1') {
+      if (!env.DASHBOARD_PASSWORD) return new Response('Locked: set ACCESS_AUD (Cloudflare Access) or the DASHBOARD_PASSWORD secret. See the README.', { status: 503 });
+      if (!(await passwordOk(req, env))) return new Response('Sign in', { status: 401, headers: { 'www-authenticate': 'Basic realm="Training dashboard", charset="UTF-8"', 'cache-control': 'no-store' } });
+      if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    } else {
+      if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+      const who = await verifyAccess(req, env);
+      if (!who) return json({ error: 'Not signed in through Cloudflare Access' }, 403);
+    }
     try {
       if (url.pathname === '/api/data' && req.method === 'GET') return json(await buildData(env));
       if (url.pathname === '/api/coach' && req.method === 'GET') return json({ text: await coachNote(env, await buildData(env)) });

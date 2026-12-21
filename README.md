@@ -2,7 +2,7 @@
 
 A private training dashboard and AI coach for cyclists, running on the free tier of your own Cloudflare account.
 
-It pulls your rides from [intervals.icu](https://intervals.icu), plans your weeks backwards from your races, and puts the planned workouts on your bike computer through intervals.icu. You can chat to the coach, log meals, and give feedback after each ride. It all sits behind Cloudflare Access, so only you can open it.
+It pulls your rides from [intervals.icu](https://intervals.icu), plans your weeks backwards from your races, and puts the planned workouts on your bike computer through intervals.icu. You can chat to the coach, log meals, and give feedback after each ride. It's locked so only you can open it: with a password, or with Cloudflare Access if you already use Zero Trust.
 
 ## What you get
 
@@ -17,7 +17,7 @@ It pulls your rides from [intervals.icu](https://intervals.icu), plans your week
 ## How it works
 
 ```
-Browser ──▶ Cloudflare Access (your login) ──▶ Worker
+Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
                                                  ├─ static page (worker/public)
                                                  ├─ /api/*  ──▶ D1 database
                                                  │           ──▶ Workers AI (free models)
@@ -32,7 +32,7 @@ Browser ──▶ Cloudflare Access (your login) ──▶ Worker
 ## What you need
 
 - A Cloudflare account (the free plan is enough) with a domain on it.
-- Cloudflare Zero Trust (free for up to 50 users) for the Access login.
+- Optional: Cloudflare Zero Trust (free for up to 50 users) if you'd rather sign in with Google, GitHub or an email code than a password.
 - An intervals.icu account, connected to Garmin, Wahoo or another source.
 - Node.js 18+ and Python 3 on your computer.
 
@@ -54,12 +54,19 @@ Browser ──▶ Cloudflare Access (your login) ──▶ Worker
    npx wrangler d1 create training-dashboard
    ```
 
-4. **Make your Worker config.** Copy the example and fill in every value marked `CHANGE`: account ID, hostname, database ID, time zone offset and Access team name.
+4. **Make your Worker config.** Copy the example and fill in every value marked `CHANGE`: account ID, hostname, database ID and time zone offset.
    ```bash
    cp wrangler.example.jsonc wrangler.jsonc
    ```
 
-5. **Set up the Access lock** in the Zero Trust dashboard: Access → Applications → Add a self-hosted application for your hostname, with a policy that allows only your email or identity provider. Copy its **Application Audience (AUD) Tag** into `ACCESS_AUD` in `wrangler.jsonc`. The Worker also checks this token itself and refuses every API request until it is set.
+5. **Choose how to lock it.** Pick one:
+   - **Password (simplest).** Leave `ACCESS_AUD` empty and set a password as a secret. Your browser asks for it once and remembers it. Any username works.
+     ```bash
+     npx wrangler secret put DASHBOARD_PASSWORD
+     ```
+   - **Cloudflare Access (optional).** In the Zero Trust dashboard, go to Access → Applications and add a self-hosted application for your hostname, with a policy that allows only you. Put your team name in `ACCESS_TEAM` and the application's **Application Audience (AUD) Tag** in `ACCESS_AUD`. The Worker checks the Access token itself as well.
+
+   If neither is set, the dashboard stays locked and shows a message saying so.
 
 6. **Build and load your config.**
    ```bash
@@ -68,7 +75,7 @@ Browser ──▶ Cloudflare Access (your login) ──▶ Worker
    npx wrangler d1 execute training-dashboard --remote --file seed.sql
    ```
 
-7. **Add your intervals.icu keys as secrets.** Find them in intervals.icu under Settings → Developer Settings. Wrangler asks for each value, so they never sit in a file.
+7. **Add your intervals.icu keys as secrets.** Find them in intervals.icu under Settings → Developer Settings: the API key, and your athlete ID (it starts with `i`). Wrangler asks for each value, so they never sit in a file. Without them, sync and sending workouts won't work.
    ```bash
    npx wrangler secret put INTERVALS_API_KEY
    npx wrangler secret put INTERVALS_ATHLETE_ID
@@ -78,7 +85,7 @@ Browser ──▶ Cloudflare Access (your login) ──▶ Worker
    ```bash
    npx wrangler deploy
    ```
-   Open your hostname, sign in through Access, and tap **Sync now** to pull a year of history.
+   Open your hostname, sign in, and tap **Sync now** to pull a year of history.
 
 Whenever you change `config.json`, run `python3 build.py` and the `seed.sql` step again.
 
@@ -87,18 +94,19 @@ Whenever you change `config.json`, run `python3 build.py` and the `seed.sql` ste
 ```bash
 cd worker
 cp wrangler.jsonc wrangler.jsonc.bak   # keep your real one
-printf 'DEV=1\n' > .dev.vars              # skips the Access check, local only
+printf 'DEV=1\n' > .dev.vars              # skips the lock, local only
 npx wrangler d1 execute training-dashboard --local --file schema.sql
 npx wrangler d1 execute training-dashboard --local --file seed.sql
 npx wrangler dev
 ```
 
-`DEV=1` turns off the Access check, so never set it on a deployed Worker. Workers AI always runs remotely, even in local dev.
+`DEV=1` turns off the lock, so never set it on a deployed Worker. Workers AI always runs remotely, even in local dev.
 
 ## Privacy
 
 - Your config, keys and Cloudflare IDs live only in git-ignored files (`config.json`, `wrangler.jsonc`, `.dev.vars`) and in your own Cloudflare account.
 - intervals.icu keys are Worker secrets.
+- The password is a Worker secret and is only checked over HTTPS.
 - There is no public `workers.dev` address and no preview URLs. Pages are `noindex`.
 - Weather comes from [Open-Meteo](https://open-meteo.com) using the race venue or home coordinates in your config. Use a town rather than your home address.
 

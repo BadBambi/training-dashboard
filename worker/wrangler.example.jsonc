@@ -6,12 +6,12 @@
   "compatibility_date": "2026-05-01",
   // CHANGE: your Cloudflare account ID (npx wrangler whoami)
   "account_id": "YOUR_ACCOUNT_ID",
-  // No public workers.dev or preview address: the only way in is your own domain behind Cloudflare Access.
+  // No public workers.dev or preview address: the only way in is your own domain.
   "workers_dev": false,
   "preview_urls": false,
   // CHANGE: a hostname on a zone in your account
   "routes": [{ "pattern": "training.example.com", "custom_domain": true }],
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   // CHANGE: database_id from `npx wrangler d1 create training-dashboard`
   "d1_databases": [{ "binding": "DB", "database_name": "training-dashboard", "database_id": "YOUR_D1_DATABASE_ID" }],
   "ai": { "binding": "AI" },
@@ -20,9 +20,10 @@
   "vars": {
     // CHANGE: minutes ahead of UTC for your time zone (120 = UTC+2, -300 = UTC-5)
     "TZ_OFFSET_MIN": "0",
-    // CHANGE: your Zero Trust team name (the part before .cloudflareaccess.com)
-    "ACCESS_TEAM": "your-team",
-    // CHANGE: the Application Audience (AUD) tag of your Access application. Until it is set, the API refuses every request.
+    // Optional, for Cloudflare Access: your Zero Trust team name (the part before .cloudflareaccess.com)
+    "ACCESS_TEAM": "",
+    // Optional, for Cloudflare Access: the Application Audience (AUD) tag of your Access application.
+    // Leave empty to use a password instead (the DASHBOARD_PASSWORD secret, see the README).
     "ACCESS_AUD": ""
   },
   "observability": { "enabled": true }
