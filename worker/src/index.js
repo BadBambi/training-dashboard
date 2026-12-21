@@ -204,6 +204,26 @@ async function buildData(env) {
   return data;
 }
 
+// ---------- background photo, stored in D1 in chunks (D1 limits statement size) ----------
+const CHUNK = 60000;
+async function getBackground(env) {
+  try {
+    const rows = (await env.DB.prepare("SELECT i, data FROM media WHERE k = 'background' ORDER BY i").all()).results;
+    if (!rows.length) return null;
+    const [type, ...parts] = rows.map(r => r.data);
+    const b64 = parts.join('');
+    return { type, bytes: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) };
+  } catch { return null; }
+}
+async function saveBackground(env, dataUrl) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('Choose a JPEG, PNG or WebP photo');
+  if (m[2].length > 2_800_000) throw new Error('That photo is over 2 MB. Try a smaller one.');
+  const stmts = [env.DB.prepare("DELETE FROM media WHERE k = 'background'"), env.DB.prepare("INSERT INTO media (k, i, data) VALUES ('background', 0, ?)").bind(m[1])];
+  for (let i = 0; i * CHUNK < m[2].length; i++) stmts.push(env.DB.prepare("INSERT INTO media (k, i, data) VALUES ('background', ?, ?)").bind(i + 1, m[2].slice(i * CHUNK, (i + 1) * CHUNK)));
+  await env.DB.batch(stmts);
+}
+
 // ---------- password lock (when Cloudflare Access isn't used) ----------
 const sha = async t => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
 async function passwordOk(req, env) {
@@ -220,6 +240,11 @@ async function passwordOk(req, env) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // Background photo lives in D1 (uploaded from the dashboard), not in the repo.
+    if (url.pathname === '/bg.jpg' && (env.ACCESS_AUD || env.DEV === '1' || (env.DASHBOARD_PASSWORD && await passwordOk(req, env)))) {
+      const bg = await getBackground(env);
+      if (bg) return new Response(bg.bytes, { headers: { 'content-type': bg.type, 'cache-control': 'private, max-age=86400' } });
+    }
     // Two ways to lock the dashboard: Cloudflare Access (ACCESS_AUD set) or a password (DASHBOARD_PASSWORD secret).
     if (!env.ACCESS_AUD && env.DEV !== '1') {
       if (!env.DASHBOARD_PASSWORD) return new Response('Locked: set ACCESS_AUD (Cloudflare Access) or the DASHBOARD_PASSWORD secret. See the README.', { status: 503 });
@@ -267,6 +292,8 @@ export default {
         if (url.pathname === '/api/race/gpx') { await F.saveGpx(env, body); return json({ ok: true }); }
         if (url.pathname === '/api/race/pacing') return json({ text: await F.pacing(env, String(body.name), today(env)) });
         if (url.pathname === '/api/marker') { await F.addMarker(env, body); return json({ ok: true, markers: await F.listMarkers(env) }); }
+        if (url.pathname === '/api/background') { try { await saveBackground(env, body.image); return json({ ok: true }); } catch (e) { return json({ error: e.message }, 400); } }
+        if (url.pathname === '/api/background/delete') { await env.DB.prepare("DELETE FROM media WHERE k = 'background'").run(); return json({ ok: true }); }
         if (url.pathname === '/api/leave') { try { return json({ ok: true, leave: await F.saveLeave(env, body) }); } catch (e) { return json({ error: e.message }, 400); } }
         if (url.pathname === '/api/leave/delete') return json({ ok: true, leave: await F.deleteLeave(env, body) });
         if (url.pathname === '/api/marker/remove') { await F.removeMarker(env, Number(body.id)); return json({ ok: true, markers: await F.listMarkers(env) }); }

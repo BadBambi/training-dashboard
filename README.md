@@ -42,7 +42,7 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
    ```bash
    cp config.example.json config.json
    ```
-   Add a `background.jpg` next to it if you want a photo behind the dashboard (optional, also git-ignored).
+   You can add a background photo later from the dashboard. It's stored in your database, not in the code.
 
 2. **Sign in to Cloudflare** and note your account ID.
    ```bash
@@ -112,7 +112,17 @@ Cloudflare can build and deploy straight from your fork, so you never deploy by 
    | `ACCESS_TEAM` | only if you use Cloudflare Access |
    | `ACCESS_AUD` | only if you use Cloudflare Access |
 
-The build writes `wrangler.jsonc` from these. Each push to your production branch then deploys, and your data and secrets stay as they are.
+The build writes `wrangler.jsonc` from these. Each push or merge to your production branch then deploys, and your data, secrets and background photo stay as they are. The build log says it used `config.example.json`: that only affects `seed.sql`, which a Git build never runs, so your saved config in D1 is untouched.
+
+A good flow is to work on a `develop` branch, open a pull request into `main`, and merge it to deploy.
+
+## Updating an existing install
+
+New versions can add tables. `schema.sql` only creates what's missing, so after pulling a new version run it once against your database:
+
+```bash
+cd worker && npx wrangler d1 execute training-dashboard --remote --file schema.sql
+```
 
 ## Run it locally
 
