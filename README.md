@@ -98,7 +98,7 @@ Cloudflare can build and deploy straight from your fork, so you never deploy by 
 3. Set:
    - **Root directory:** leave blank (the top of the repo)
    - **Build command:** `node build.mjs`
-   - **Deploy command:** `cd worker && npx wrangler deploy`
+   - **Deploy command:** `npx wrangler deploy --config worker/wrangler.jsonc`
    - **Branch control:** production branch `main`, and untick non-production branch builds (preview links are off, so they can't deploy)
 4. Under **Build variables**, add:
 
