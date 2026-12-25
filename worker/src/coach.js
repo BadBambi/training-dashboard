@@ -3,6 +3,7 @@
 // No power meter data exists, so workouts use heart-rate zones (intervals.icu "HR" / "LTHR" steps).
 
 import { season } from './features.js';
+import { planReview, reviewLine } from './daily.js';
 const ICU = 'https://intervals.icu/api/v1';
 export const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const icuAuth = env => 'Basic ' + btoa('API_KEY:' + env.INTERVALS_API_KEY);
@@ -40,6 +41,10 @@ export async function context(env, today) {
   const goals = (cfg.memory?.goals || []).map(g => `${g.k}: "${g.q}"`);
   const leave = (cfg.leave || []).filter(l => l.to >= today && l.from <= addDays(today, 21)).map(l => `${l.label} ${l.from} to ${l.to}`);
   const plan = (await env.DB.prepare("SELECT d,name,mins,status FROM plan WHERE d >= ? AND status != 'rejected' ORDER BY d").bind(today).all()).results;
+  const review = planReview({
+    plan: (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d < ? AND status = 'sent'").bind(addDays(today, -7), today).all()).results,
+    acts: (await env.DB.prepare('SELECT id,d,sport,name,min,zones FROM activities WHERE d >= ?').bind(addDays(today, -7)).all()).results, today
+  });
   const z = cfg.zones || {};
   return [
     `Today is ${dow(today)} ${today}. ${athleteLine(cfg)}`,
@@ -53,6 +58,7 @@ export async function context(env, today) {
     marks.length ? `Travel and rest days the athlete marked: ${marks.map(m => `${m.kind} ${m.d_from}${m.d_to !== m.d_from ? ' to ' + m.d_to : ''} (${m.label})`).join('; ')}. No riding on travel days unless they say otherwise; rest days are walks or mobility only.` : '',
     fb.length ? `Athlete feedback on recent sessions (RPE 1-10, feel 1 strong to 5 weak): ${fb.map(f => `${f.d} ${f.name}: ${f.rpe ? 'RPE ' + f.rpe : ''}${f.feel ? ' feel ' + f.feel : ''}${f.my_note ? ' "' + f.my_note + '"' : ''}${f.notes ? ' device note "' + f.notes.slice(0, 200) + '"' : ''}`).join('; ')}. Let this shape the next sessions: high RPE or poor feel on easy days means ease off.` : '',
     `Last 14 days: ${recent.map(a => `${a.d} ${a.name} ${a.min} min ${a.km} km ${a.elev} m avg HR ${a.hr ?? '?'} load ${a.load ?? '?'}`).join('; ') || 'no sessions'}.`,
+    reviewLine(review),
     plan.length ? `Planned sessions: ${plan.map(p => `${p.d} ${p.name} ${p.mins} min (${p.status})`).join('; ')}.` : '',
     (cfg.athlete?.notes || []).length ? `Notes from the athlete: ${cfg.athlete.notes.join('; ')}.` : '',
     (cfg.checklist || []).length ? `Daily rules: ${cfg.checklist.join('; ')}.` : '',
@@ -100,7 +106,7 @@ const stepMins = text => String(text).split('\n').reduce((s, l, i, arr) => {
 }, 0);
 
 export async function proposeWeek(env, today, reason = '') {
-  const { buildWeek } = await import('./planner.js');
+  const { buildWeek, rideMins } = await import('./planner.js');
   const plan = await buildWeek(env, today);
   let sessions = plan.week;
   const instr = await getConfig(env, 'instructions', '');
@@ -119,6 +125,16 @@ export async function proposeWeek(env, today, reason = '') {
     for (const m of escapeInStrings(String(out)).matchAll(/\{[^{}]*"date"[^{}]*\}/g)) { try { got.push(JSON.parse(m[0])); } catch {} }
     const byDay = Object.fromEntries(got.filter(g => days.includes(g.date)).map(g => [g.date, g]));
     if (Object.keys(byDay).length >= 5) sessions = sessions.map(x => { const g = byDay[x.d]; if (!g) return x; const steps = ['WeightTraining', 'Walk', 'Rest'].includes(g.sport) ? '' : cleanSteps(g.steps); return { d: x.d, name: String(g.name || x.name).slice(0, 80), sport: g.sport || x.sport, mins: Math.round(stepMins(steps)) || +g.mins || 0, why: String(g.why || '').slice(0, 300), steps }; });
+  }
+  // The model may have added riding. Put the days it grew most back to the rule-built version until the week fits the cap.
+  if (plan.cap) {
+    const grown = i => (sessions[i].mins || 0) - (plan.week[i].mins || 0);
+    const limit = Math.max(plan.cap + plan.raceMins, rideMins(plan.week));
+    while (rideMins(sessions) > limit) {
+      const i = sessions.map((_, k) => k).sort((a, b) => grown(b) - grown(a))[0];
+      if (grown(i) <= 0) break;
+      sessions[i] = plan.week[i];
+    }
   }
   const now = new Date().toISOString();
   await env.DB.prepare("DELETE FROM plan WHERE status='proposed'").run();

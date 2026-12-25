@@ -7,8 +7,9 @@ It pulls your rides from [intervals.icu](https://intervals.icu), plans your week
 ## What you get
 
 - **Today:** form, this week's riding, race countdown, last ride map, a daily coach note and your daily checklist.
-- **Health:** resting heart rate, weight, heart-rate zones and an ease-off check once sleep and HRV data arrive.
-- **Workouts:** a proposed week of heart-rate workouts that you approve before anything is sent, feedback (RPE and feel), power bests once you ride with watts, and a year in review.
+- **Today's call:** go hard, go easy or rest, with the reason. It uses your 7-day load against your last 28 days, hard days in a row and how yesterday felt, plus resting heart rate, HRV and sleep when you have them.
+- **Health:** resting heart rate, weight and heart-rate zones.
+- **Workouts:** a proposed week of heart-rate workouts that you approve before anything is sent, held to about 10% more riding than you've been doing, planned against done, feedback (RPE and feel), power bests once you ride with watts, and a year in review.
 - **Nutrition:** type a meal in plain words and Workers AI estimates the macros against your targets.
 - **Race plan:** season timeline, race-day card with GPX elevation profile, pacing advice, a 16-day forecast, a fuelling plan, and travel and rest days.
 - **Coach:** chat, standing instructions, the coaching rules, and a weekly patterns summary.

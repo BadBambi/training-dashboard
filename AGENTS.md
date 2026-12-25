@@ -16,13 +16,16 @@ This repo is a training dashboard that runs on the user's own Cloudflare account
 - `build.mjs`: builds `worker/public`, `worker/seed.sql` and, in Cloudflare Git builds, `worker/wrangler.jsonc`.
 - `worker/src/index.js`: router, lock, intervals.icu sync, data for the page.
 - `worker/src/planner.js`: rule-based weekly plan. Phase types are in `PHASE_TYPES`.
+- `worker/src/daily.js`: the daily coach's rules: readiness call, planned against done, and the weekly volume cap. No AI and no database, so it's easy to test.
 - `worker/src/coach.js`: Workers AI prompts (coach note, chat, week adjustments).
 - `worker/src/features.js`: races, time off, markers, GPX, pacing, power.
+- `docs/roadmap.md`: what's built, what's next, and which branch each piece belongs on.
 - `worker/schema.sql`: every table. It only creates what's missing, so it's safe to re-run.
 
 ## Checking a change
 
 ```bash
+node --test worker/test/*.test.mjs   # needs Node 22.5 or later
 node build.mjs
 cd worker && npx wrangler dev   # with DEV=1 in .dev.vars; the AI binding needs a Cloudflare login
 ```

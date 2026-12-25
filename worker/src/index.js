@@ -4,6 +4,7 @@
 
 import * as C from './coach.js';
 import * as F from './features.js';
+import { readiness, planReview } from './daily.js';
 const ICU = 'https://intervals.icu/api/v1';
 const AI_MODEL = C.AI_MODEL;
 
@@ -104,6 +105,7 @@ async function coachNote(env, data) {
   const facts = [
     `Today ${d}. Fitness (CTL) ${t.ctl}, fatigue (ATL) ${t.atl}, form ${t.tsb}. Last 7 days load ${t.load7d}.`,
     `Rides in the last 7 days: ${data.acts.filter(a => a.d > addDays(d, -7)).map(a => `${a.d} ${a.name} ${a.min} min ${a.km} km`).join('; ') || 'none'}.`,
+    `Today's call, already shown to the athlete, so agree with it: ${data.ready.title}. ${data.ready.text} ${data.ready.why.join(' ')}`,
     next ? `Next race: ${next.name} on ${next.date} (${next.goal || ''}).` : '',
     data.health.rhr ? `Resting HR ${data.health.rhr.v} bpm (normal ${data.health.rhr.normal.join('-')}).` : '',
     `Daily rule: ${data.checklist.join(', ')}.${data.nutrition.avoid ? ' Avoids: ' + data.nutrition.avoid + '.' : ''} Food today: ${data.nutrition.totals.kcal} kcal, ${data.nutrition.totals.protein_g} g protein.`
@@ -150,6 +152,8 @@ async function buildData(env) {
   const allWeights = [...weights.results.map(w => ({ d: w.d, v: w.kg, src: 'Weigh-in' })), ...W.filter(w => w.weight).map(w => ({ d: w.d, v: w.weight, src: 'intervals.icu' }))].sort((a, b) => a.d < b.d ? -1 : 1);
   const lastW = allWeights[allWeights.length - 1] || cfg.health?.weight;
   const garminDev = (A.find(a => /garmin/i.test(a.device)) || {}).device || cfg.devices?.garmin || 'Garmin';
+  const seas = await F.season(env), markers = await F.listMarkers(env);
+  const recentPlan = (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d <= ? AND status IN ('sent','approved')").bind(addDays(d, -7), d).all()).results;
   const data = {
     ...cfg,
     live: true,
@@ -188,10 +192,11 @@ async function buildData(env) {
       history: [...Array(7)].map((_, i) => { const k = addDays(d, i - 6), rows = food.results.filter(f => f.d === k); return { date: k, logged: rows.length > 0, kcal: sum(rows, 'kcal'), protein_g: sum(rows, 'protein_g') }; })
     },
     checks: Object.fromEntries(checks.results.map(c => [c.item, !!c.done])),
-    ...(await F.season(env)),
-    markers: await F.listMarkers(env),
+    ...seas,
+    markers,
     gpx: await F.listGpx(env),
-    easeOff: F.easeOff(W),
+    ready: readiness({ acts: A, wellness: W, plan: recentPlan, markers, races: seas.races, today: d }),
+    review: planReview({ plan: recentPlan, acts: A, today: d }),
     power: await C.getConfig(env, 'power', null),
     planBrief: await C.getConfig(env, 'plan_brief', ''),
     playbook: await (await import('./planner.js')).playbookText(env),

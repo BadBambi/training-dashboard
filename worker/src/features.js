@@ -103,20 +103,6 @@ export async function syncPower(env) {
   await setConfig(env, 'power', { pts, at: new Date().toISOString() });
 }
 
-// ---------- ease-off rule from sleep and HRV ----------
-export function easeOff(wellness) {
-  const hrv = wellness.filter(w => w.hrv), sl = wellness.filter(w => w.sleep_s);
-  const last = wellness[wellness.length - 1];
-  if (hrv.length < 14 && sl.length < 7) return { ready: false, text: `Waiting for data: ${sl.length} nights of sleep and ${hrv.length} days of HRV so far. Turn on wellness sync for Garmin in intervals.icu, then this appears by itself.` };
-  const reasons = [];
-  if (hrv.length >= 14 && last?.hrv) {
-    const base = hrv.slice(-29, -1).map(w => w.hrv), avg = base.reduce((s, v) => s + v, 0) / base.length;
-    if (last.hrv < avg * 0.88) reasons.push(`HRV ${Math.round(last.hrv)} is ${Math.round((1 - last.hrv / avg) * 100)}% under your 4-week average of ${Math.round(avg)}`);
-  }
-  if (last?.sleep_s && last.sleep_s < 6 * 3600) reasons.push(`only ${Math.floor(last.sleep_s / 3600)}h ${String(Math.round(last.sleep_s % 3600 / 60)).padStart(2, '0')} of sleep`);
-  return { ready: true, ease: reasons.length > 0, reasons, text: reasons.length ? `Take it easy today: ${reasons.join(' and ')}. Keep it to Z1–Z2, or swap a hard session for an easy one.` : 'Sleep and HRV look normal. Train as planned.' };
-}
-
 // ---------- GPX profile per race ----------
 export async function saveGpx(env, b) {
   const prof = (b.profile || []).slice(0, 600).map(p => [Math.round(+p[0] * 100) / 100, Math.round(+p[1])]).filter(p => isFinite(p[0]) && isFinite(p[1]));

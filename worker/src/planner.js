@@ -3,6 +3,7 @@
 // and Workers AI only adapts it when the athlete asks for a change in chat.
 import { getConfig } from './coach.js';
 import { season } from './features.js';
+import { planReview, volumeCap } from './daily.js';
 
 const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const dayDiff = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
@@ -29,6 +30,12 @@ const S = {
   race: r => ({ name: r.name, sport: r.sport || 'Ride', mins: /^\d+:\d\d$/.test(r.goalTime || '') ? (+r.goalTime.split(':')[0]) * 60 + (+r.goalTime.split(':')[1]) : Math.round((r.km || 60) / 20 * 60), steps: '', why: `${r.priority} race. ${r.goal || ''} ${r.reasoning || ''}`.trim() })
 };
 
+// What each key session is there to fix, named in front of its reason.
+const LIMITER = { tempo: 'holding a steady pace for hours', hills: 'climbing strength', threshold: 'the pace you can hold for an hour', vo2: 'your top-end ceiling', overUnder: 'recovering from surges', raceTempo: 'race pace over long blocks', long: 'endurance late in a long ride', longTempo: 'pace on tired legs', group: 'speed in a bunch', b2b: 'riding well on day two' };
+const RIDES = ['Ride', 'MountainBikeRide', 'GravelRide', 'VirtualRide'];
+export const rideMins = week => week.reduce((s, x) => s + (RIDES.includes(x.sport) && !x.key ? x.mins : 0), 0);
+const hm = m => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, '0')}`;
+
 // ---------- the playbook ----------
 // Phases in config.json each have a "type" that picks one of these rule sets.
 export const PHASE_TYPES = {
@@ -44,6 +51,7 @@ export const PHASE_TYPES = {
 const GENERAL = [
   'Hard days are hard and easy days are easy: about 80% of time in Z1-Z2.',
   'Raise fitness (CTL) by about 3 points a week, never more than 5. Every 4th week is lighter (about 65% of load).',
+  'A week never holds more than about 10% more riding than the week before, or than the four-week average after a light week. Races and training camps are the exception.',
   'Two key sessions a week plus a long ride. Never two hard days in a row. Some exercise every day; strength twice a week.',
   'Weekends and leave days carry the long rides. Travel days are walks; rest days you mark are rest.',
   'Race weeks: openers the day before, easy the day after, and the race replaces that weekend\'s long ride. Taper 10 days before B and A races: volume down 40%, intensity stays.'
@@ -78,8 +86,14 @@ export async function buildWeek(env, today) {
   // Fitness and recent volume set the starting point; the phase range caps it.
   const w = await env.DB.prepare('SELECT ctl,atl FROM wellness WHERE ctl IS NOT NULL AND d <= ? ORDER BY d DESC LIMIT 1').bind(today).first();
   const ctl = w?.ctl || 30;
-  const last4 = await env.DB.prepare('SELECT SUM(min) m, SUM(load) l FROM activities WHERE d > ?').bind(addDays(today, -28)).first();
-  const avgH = (last4?.m || 0) / 60 / 4;
+  const recent = (await env.DB.prepare('SELECT id,d,sport,name,min,load,zones,rpe,feel FROM activities WHERE d > ?').bind(addDays(today, -28)).all()).results;
+  const avgH = recent.reduce((s, a) => s + (a.min || 0), 0) / 60 / 4;
+  const vol = volumeCap(recent, today);
+  // Start from what was really done: after a week mostly missed, key sessions go back to their starting size.
+  const sentPlan = (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d < ? AND status = 'sent'").bind(addDays(today, -7), today).all()).results;
+  const review = planReview({ plan: sentPlan, acts: recent, today });
+  const held = review.total >= 3 && review.rate < 0.6;
+  const stepNo = held ? 1 : weekNo;
   const targetLoad = Math.round(7 * (ctl + 6 * rules.ramp) * (recovery ? 0.65 : 1));
   let hours = Math.min(rules.hours[1], Math.max(rules.hours[0], Math.max(avgH * 1.25, targetLoad / 52)));
   if (recovery) hours = Math.max(rules.hours[0] * 0.7, hours * 0.65);
@@ -97,40 +111,65 @@ export async function buildWeek(env, today) {
   const raceOn = d => races.find(r => r.date === d);
 
   const mins = Math.round(hours * 60);
-  const longFloor = recovery || taper ? 120 : 150 + 15 * Math.min(6, weekNo - 1);
-  const longMins = Math.round(Math.min(ph.type === 'speed' ? 210 : 270, Math.max(longFloor, mins * 0.33)) / 15) * 15;
-  const mtbMins = Math.round(Math.min(180, Math.max(90, mins * 0.22)) / 15) * 15;
-  const enduranceMins = Math.round(Math.min(120, Math.max(60, mins * 0.14)) / 15) * 15;
-  const pick = key => ({
-    strength: S.strength(recovery || taper ? 30 : 45), easy: S.easy(45), walk: S.walk(40), endurance: S.endurance(enduranceMins),
-    tempo: S.tempo(recovery ? 2 : 3, weekNo > 3 ? 15 : 12), hills: S.hills(recovery ? 4 : weekNo > 3 ? 7 : 6),
-    threshold: S.threshold(2, recovery ? 12 : weekNo > 2 ? 20 : 15), vo2: S.vo2(recovery ? 3 : 5), overUnder: S.overUnder(taper ? 3 : 4),
-    cadence: S.cadence(enduranceMins + 15), raceTempo: S.raceTempo(2, taper ? 15 : 30),
-    long: S.long(longMins, weekNo > 3 ? 'finish' : ''), longTempo: S.long(longMins, 'tempo'), group: S.groupRide(Math.max(120, longMins - 30)),
-    mtb: S.endurance(mtbMins, 'MountainBikeRide'), mtbShort: S.endurance(75, 'MountainBikeRide'), b2b: S.backToBack(Math.max(150, longMins)),
-    camp: S.backToBack(dowOf(start) % 3 === 2 ? 150 : 210)
-  }[key]);
-
-  // Fill a Mon-Sun template, then move the long ride onto leave days if the weekend is taken.
-  const week = days.map(d => {
-    const dw = dowOf(d), m = markOf(d), r = raceOn(d);
-    if (r) return { d, ...S.race(r), key: true };
-    if (m) return { d, ...(m.kind === 'travel' ? S.walk(30) : S.rest()), why: `${m.kind === 'travel' ? 'Travel' : 'Rest'}: ${m.label}.` };
-    if (raceOn(addDays(d, 1))) return { d, ...S.openers() };
-    if (raceOn(addDays(d, -1))) return { d, ...S.easy(45), why: 'Day after a race: easy spin to flush the legs.' };
-    const fam = leave.find(l => l.kind === 'family' && l.from <= d && l.to >= d);
-    if (fam) return { d, ...S.walk(45), why: `${fam.label}: a walk keeps the daily rule.` };
-    const key = dw < 5 ? rules.weekday[dw] : rules.weekend[dw - 5];
-    const s = pick(key);
-    // A weekday that is leave or a public holiday gets a longer ride instead of an easy one.
-    const nearRace = races.some(r => { const g = dayDiff(d, r.date); return g >= 0 && g <= 3; });
-    if (dw < 5 && isOff(d) && !taper && !nearRace && ['easy', 'walk', 'endurance'].includes(key)) return { d, ...S.endurance(Math.max(enduranceMins, mtbMins), 'MountainBikeRide'), why: 'Day off work: a longer trail ride.' };
-    return { d, ...s };
-  });
-  // Never two hard days in a row: if a race or key day sits next to another hard day, make the later one easy.
+  const longFloor = recovery || taper ? 120 : 150 + 15 * Math.min(6, stepNo - 1);
   const hard = s => /Tempo|Threshold|VO2|Over-unders|Hill strength|Race-pace|Fast group/.test(s.name) || s.key;
-  for (let i = 1; i < week.length; i++) if (hard(week[i]) && hard(week[i - 1])) week[i] = { d: week[i].d, ...S.endurance(enduranceMins), why: 'Moved to an easy day: no two hard days in a row.' };
+  const build = scale => {
+    const size = (m, min) => Math.max(min, Math.round(m * scale / 15) * 15);
+    const longMins = size(Math.round(Math.min(ph.type === 'speed' ? 210 : 270, Math.max(longFloor, mins * 0.33)) / 15) * 15, 75);
+    const mtbMins = size(Math.min(180, Math.max(90, mins * 0.22)), 60);
+    const enduranceMins = size(Math.min(120, Math.max(60, mins * 0.14)), 45);
+    const pick = key => ({
+      strength: S.strength(recovery || taper ? 30 : 45), easy: S.easy(45), walk: S.walk(40), endurance: S.endurance(enduranceMins),
+      tempo: S.tempo(recovery ? 2 : 3, stepNo > 3 ? 15 : 12), hills: S.hills(recovery ? 4 : stepNo > 3 ? 7 : 6),
+      threshold: S.threshold(2, recovery ? 12 : stepNo > 2 ? 20 : 15), vo2: S.vo2(recovery ? 3 : 5), overUnder: S.overUnder(taper ? 3 : 4),
+      cadence: S.cadence(Math.max(75, enduranceMins + 15)), raceTempo: S.raceTempo(2, taper ? 15 : 30),
+      long: S.long(longMins, stepNo > 3 ? 'finish' : ''), longTempo: S.long(longMins, longMins >= 105 ? 'tempo' : ''), group: scale < 0.8 ? S.long(longMins) : S.groupRide(Math.max(120, longMins - 30)),
+      mtb: S.endurance(mtbMins, 'MountainBikeRide'), mtbShort: S.endurance(75, 'MountainBikeRide'), b2b: S.backToBack(size(Math.max(150, longMins / scale), 75)),
+      camp: S.backToBack(dowOf(start) % 3 === 2 ? 150 : 210)
+    }[key]);
 
-  const brief = `${ph.name} phase, week ${weekNo} of ${weeksInPhase}${recovery ? ' (lighter week)' : ''}${taper ? `, taper for ${nextBA.name}` : ''}. Target about ${Math.round(week.reduce((s, x) => s + (x.sport === 'WeightTraining' || x.sport === 'Walk' ? 0 : x.mins), 0) / 6) / 10} h on the bike, fitness ${ctl.toFixed(0)} rising about ${rules.ramp} a week.`;
-  return { brief, phase: ph.name, week: week.map(({ key, ...x }) => x) };
+    // Fill a Mon-Sun template, then move the long ride onto leave days if the weekend is taken.
+    const week = days.map(d => {
+      const dw = dowOf(d), m = markOf(d), r = raceOn(d);
+      if (r) return { d, ...S.race(r), key: true };
+      if (m) return { d, ...(m.kind === 'travel' ? S.walk(30) : S.rest()), why: `${m.kind === 'travel' ? 'Travel' : 'Rest'}: ${m.label}.` };
+      if (raceOn(addDays(d, 1))) return { d, ...S.openers() };
+      if (raceOn(addDays(d, -1))) return { d, ...S.easy(45), why: 'Day after a race: easy spin to flush the legs.' };
+      const fam = leave.find(l => l.kind === 'family' && l.from <= d && l.to >= d);
+      if (fam) return { d, ...S.walk(45), why: `${fam.label}: a walk keeps the daily rule.` };
+      const key = dw < 5 ? rules.weekday[dw] : rules.weekend[dw - 5];
+      const s = pick(key);
+      if (LIMITER[key]) s.why = `Works on: ${LIMITER[key]}. ${s.why}`;
+      // A weekday that is leave or a public holiday gets a longer ride instead of an easy one.
+      const nearRace = races.some(r => { const g = dayDiff(d, r.date); return g >= 0 && g <= 3; });
+      if (dw < 5 && isOff(d) && !taper && !nearRace && ['easy', 'walk', 'endurance'].includes(key)) return { d, ...S.endurance(Math.max(enduranceMins, mtbMins), 'MountainBikeRide'), why: 'Day off work: a longer trail ride.' };
+      return { d, ...s };
+    });
+    // Never two hard days in a row: if a race or key day sits next to another hard day, make the later one easy.
+    for (let i = 1; i < week.length; i++) if (hard(week[i]) && hard(week[i - 1])) week[i] = { d: week[i].d, ...S.endurance(enduranceMins), why: 'Moved to an easy day: no two hard days in a row.' };
+    return week;
+  };
+
+  // Hold the week to the cap. Shorten the steady rides first, then turn easy rides into walks,
+  // and only then give up a key session. The long ride goes last.
+  const camp = rules === PHASE_TYPES.camp;
+  let week = build(1);
+  const wanted = rideMins(week);
+  if (!camp) {
+    for (let scale = 0.95; rideMins(week) > vol.cap && scale > 0.45; scale -= 0.05) week = build(scale);
+    while (rideMins(week) > vol.cap) {
+      const rides = week.filter(x => RIDES.includes(x.sport) && !x.key && x.name !== 'Openers').sort((a, b) => a.mins - b.mins);
+      const long = rides.filter(x => !hard(x)).pop();
+      const drop = rides.find(x => !hard(x) && x !== long) || rides.filter(x => x !== long).sort((a, b) => a.d < b.d ? 1 : -1)[0];
+      if (!drop) break;
+      Object.assign(drop, S.walk(40), { why: 'A walk today, to keep the week within 10% of your recent riding.' });
+    }
+  }
+  const total = rideMins(week);
+  const capNote = camp ? ' Camp weeks are planned big on purpose, so the 10% cap is off.'
+    : total < wanted ? ` The phase asked for ${hm(wanted)}; held to ${hm(total)} because ${vol.from} was ${hm(vol.basis)} and the plan grows by about 10% a week at most.` : '';
+  const heldNote = held ? ` Only ${review.hit} of ${review.total} planned sessions went as planned last week, so the key sessions start again from their first size.` : '';
+
+  const brief = `${ph.name} phase, week ${weekNo} of ${weeksInPhase}${recovery ? ' (lighter week)' : ''}${taper ? `, taper for ${nextBA.name}` : ''}. Target about ${Math.round(week.reduce((s, x) => s + (x.sport === 'WeightTraining' || x.sport === 'Walk' ? 0 : x.mins), 0) / 6) / 10} h on the bike, fitness ${ctl.toFixed(0)} rising about ${rules.ramp} a week.${capNote}${heldNote}`;
+  return { brief, cap: camp ? null : vol.cap, raceMins: week.reduce((s, x) => s + (x.key ? x.mins : 0), 0), phase: ph.name, week: week.map(({ key, ...x }) => x) };
 }

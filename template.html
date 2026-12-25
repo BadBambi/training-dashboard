@@ -289,6 +289,23 @@ function markersCard() {
   return card({t:'Travel and rest days', tag:`${M.length} marked`, cls:'c2', body:`<div class="frow"><select id="mkind" aria-label="Kind"><option value="travel">Travel</option><option value="rest">Rest</option></select><input type="date" id="mfrom" aria-label="From"><input type="date" id="mto" aria-label="To"></div><div class="frow"><input id="mlabel" placeholder="Label, such as Joburg work trip" style="flex:1"><button class="btn" id="madd">Add</button></div><div class="list">${M.map(m=>`<div><span class="k">${fd(m.d_from)}${m.d_to!==m.d_from?' – '+fd(m.d_to):''}</span><span>${esc(m.label)} <span class="sub">· ${m.kind}</span></span><span class="v"><button data-mdel="${m.id}" aria-label="Remove" style="all:unset;cursor:pointer;color:var(--mute)">×</button></span></div>`).join('') || '<div class="sub">None yet. The coach plans around these.</div>'}</div>`, src:'Saved in your dashboard · used by the coach and the weekly plan'});
 }
 
+// ---------- daily coach (live only) ----------
+function readyCard() {
+  const R = D.ready, tag = {hard:'Go', easy:'Easy', rest:'Rest', race:'Race'}[R.call];
+  return card({t:'Today\'s call', tag, tagc: R.why.length ? 'warn' : 'ok', body:
+    `<p class="quote"><b>${esc(R.title)}.</b> ${esc(R.text)}</p>` +
+    (R.why.length ? `<div class="rows" style="gap:5px;margin-top:10px">${R.why.map(w=>`<div class="miss"><b></b><span>${esc(w)}</span></div>`).join('')}</div>` : '') +
+    `<div class="sub" style="margin-top:10px">${esc(R.seen)}${R.missing.length ? ` Not available: ${esc(R.missing.join(', '))}.` : ''} If your body disagrees, your body wins. Sharp pain means stop.</div>`,
+    src:`Rules on your own numbers · ${GARMIN} · not medical advice`});
+}
+function reviewWeekCard() {
+  const R = D.review; if (!R || !R.total) return '';
+  const lab = {hit:'Done', shortened:'Shortened', swapped:'Swapped', missed:'Missed'};
+  return card({t:'Planned against done', tag:`${R.hit} of ${R.total} as planned`, tagc: R.hit/R.total >= 0.6 ? 'ok' : 'warn', cls:'c2', body:
+    `<div class="list">${R.items.map(i=>`<div><span class="k">${fd(i.d)}</span><span>${esc(i.name)}${i.note ? ` <span class="sub">· ${esc(i.note)}</span>` : ''}</span><span class="v">${lab[i.status]} · ${i.done ? hm(i.done) : '0h 00'} of ${hm(i.planned)}</span></div>`).join('')}</div><div class="sub">Your next proposed week starts from this.</div>`,
+    src:`Approved plan against intervals.icu · ${GARMIN}`});
+}
+
 // ---------- planned workouts (live only) ----------
 function planCard() {
   const P = D.plan || [], prop = P.filter(p => p.status === 'proposed'), sent = P.filter(p => p.status !== 'proposed');
@@ -308,7 +325,7 @@ S.today = () => {
   const tw = week.map(w => `<div><i class="bar ${w.min?'':'z'} ${w.k===D.pulled.date?'a':''}" style="height:${w.min ? Math.max(6, w.min/Math.max(...week.map(x=>x.min))*100) : 4}%" data-tip="<b>${w.lab} ${fd(w.k)}</b><br>${w.min ? hm(w.min)+' · '+n(w.km,1)+' km<br>'+w.names.map(esc).join(', ') : 'No workout recorded'}"></i><label>${w.lab}</label></div>`).join('');
   const done = D.checklist.map((c,i) => `<label class="chk"><input type="checkbox" id="chk-${i}" data-k="${esc(c)}"> ${esc(c)}</label>`).join('');
   const last7 = [...Array(7)].map((_,i) => { const d = new Date(TODAY); d.setDate(TODAY.getDate()-6+i); const k = iso(d); const a = acts.filter(x=>x.d===k); return `<span data-tip="<b>${fd(k)}</b><br>${a.length ? a.map(x=>esc(x.name)).join(', ') : 'No workout recorded'}"><b class="${a.length?'y':''}"></b>${DAY[d.getDay()][0]}</span>`; }).join('');
-  return head(`${T.tsb > 5 ? "You're fresh." : T.tsb >= -10 ? "You're in a good place." : "You're carrying fatigue."} <em>Form is ${T.tsb > 0 ? '+' : ''}${T.tsb}.</em>`,
+  return head(`${LIVE && D.ready.why.length ? esc(D.ready.title) + '.' : T.tsb > 5 ? "You're fresh." : T.tsb >= -10 ? "You're in a good place." : "You're carrying fatigue."} <em>Form is ${T.tsb > 0 ? '+' : ''}${T.tsb}.</em>`,
     [`Fitness ${n(T.ctl)}`, `${hm(weekMin)} ridden this week`, ...(r ? [`${r.short} in ${daysTo(r.date)} days`] : [])]) +
   `<div class="grid">` +
   card({t:'Form', tag:tsbTag, tagc:'ok', cls:'', body: num(T.tsb,1,'TSB', T.tsb>0?'+':'') +
@@ -316,7 +333,7 @@ S.today = () => {
     src:`intervals.icu fitness model · ${GARMIN}`}) +
   card({t:'This week', tag:`${n(weekKm,1)} km`, cls:'c2', body: num(weekMin,0,'min') + `<div class="bars">${tw}</div>`,
     src:`intervals.icu · ${esc(garminDev)} · ${GARMIN}`}) +
-  (LIVE ? card({t:'Ease off or go?', tag: !D.easeOff.ready ? 'Needs sleep and HRV' : D.easeOff.ease ? 'Ease off' : 'Go', tagc: !D.easeOff.ready ? 'warn' : D.easeOff.ease ? 'warn' : 'ok', body:`<p class="quote">${esc(D.easeOff.text)}</p>`, src:'Rule on sleep and HRV from intervals.icu · ' + GARMIN, none: !D.easeOff.ready}) : '') +
+  (LIVE ? readyCard() : '') +
   (!r ? '' : card({t:'Race countdown', tag: r.priority + ' race', body: num(daysTo(r.date),0,'days') + `<div class="sub">${esc(r.name)}, ${fdy(r.date)}</div><div class="list">${upcoming.slice(1).map(x=>`<div><span class="k">${fd(x.date)}</span><span>${esc(x.short)}</span><span class="v">${daysTo(x.date)} d</span></div>`).join('')}</div>`,
     src:'Your race list'})) +
   card({t:'Last ride', tag: esc(garminDev), cls:'c2 r2', body: `<div class="big"><span class="num" data-v="${last.km}" data-d="1">${n(last.km,1)}</span><small>km · ${esc(last.name)}</small></div><div class="sub">${fdy(last.d)} · ${hm(last.min)} · ${n(last.elev)} m up · avg HR ${last.hr} bpm · load ${last.load}</div><div class="chart" id="route"></div><div class="attr">Route trimmed about 500 m at each end. Recorded on ${esc(garminDev)}.</div>`,
@@ -352,7 +369,7 @@ S.workouts = () => {
   return head(`${MON[pd(D.training.ctlMax.d || D.pulled.date).getMonth()]} was your biggest block. <em>Fitness peaked at ${D.training.ctlMax.v}.</em>`,
     [`${yr.length} sessions in ${D.pulled.date.slice(0,4)}`, `${n(yrKm)} km`, `${n(yrElev)} m climbed`]) +
   `<div class="grid">` +
-  (LIVE ? planCard() : '') +
+  (LIVE ? planCard() + reviewWeekCard() : '') +
   card({t:'Last 2 weeks', tag:`${recent.length} sessions`, cls:'c2', body: num(recent.reduce((s,a)=>s+a.km,0),1,'km') + `<div class="list">${recent.map(a=>`<div${(D.sessionNotes||{})[a.id] ? ` data-tip="<b>Coach</b><br>${esc(D.sessionNotes[a.id])}"` : ''}><span class="k">${fd(a.d)}</span><span>${esc(a.name)}${(D.sessionNotes||{})[a.id] ? ' <span class="sub">· note</span>' : ''}</span><span class="v">${hm(a.min)} · ${n(a.km,1)} km · ${a.elev} m</span></div>`).join('')}</div>`,
     src:`intervals.icu · ${esc(garminDev)}`}) +
   (LIVE ? feedbackCard(recent) + powerCard() : '') +
