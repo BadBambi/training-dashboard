@@ -7,11 +7,12 @@ It pulls your rides from [intervals.icu](https://intervals.icu), plans your week
 ## What you get
 
 - **Today:** form, this week's riding, race countdown, last ride map, a daily coach note and your daily checklist.
-- **Health:** resting heart rate, weight, heart-rate zones and an ease-off check once sleep and HRV data arrive.
-- **Workouts:** a proposed week of heart-rate workouts that you approve before anything is sent, feedback (RPE and feel), power bests once you ride with watts, and a year in review.
+- **Today's call:** go hard, go easy or rest, with the reason. It uses your 7-day load against your last 28 days, hard days in a row and how yesterday felt, plus resting heart rate, HRV and sleep when you have them.
+- **Health:** resting heart rate, weight and heart-rate zones.
+- **Workouts:** a proposed week of heart-rate workouts that you approve before anything is sent, held to about 10% more riding than you've been doing, planned against done, feedback (RPE and feel), power bests once you ride with watts, and a year in review.
 - **Nutrition:** type a meal in plain words and Workers AI estimates the macros against your targets.
-- **Race plan:** season timeline, race-day card with GPX elevation profile, pacing advice, a 16-day forecast, a fuelling plan, and travel and rest days.
-- **Coach:** chat, standing instructions, the coaching rules, and a weekly patterns summary.
+- **Race plan:** season timeline, race-day card with GPX elevation profile, pacing advice, a pace table by segment, a 16-day forecast, a fuelling plan with its maths, and travel and rest days.
+- **Coach:** chat, standing instructions, your coaching style, the coaching rules, and a weekly patterns summary.
 - **Phone:** install it on your home screen as a web app.
 
 ## How it works
@@ -29,6 +30,10 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
 - **Workouts are heart-rate based**, so they work without a power meter.
 - **Nothing reaches your calendar or bike computer** until you tap Approve.
 
+## Build it with Claude
+
+Rather do it by conversation? [docs/build-with-claude.md](docs/build-with-claude.md) has a prompt that has Claude Code interview you, write your config and walk you through Cloudflare, step by step.
+
 ## What you need
 
 - A Cloudflare account (the free plan is enough) with a domain on it.
@@ -42,7 +47,7 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
    ```bash
    cp config.example.json config.json
    ```
-   Add a `background.jpg` next to it if you want a photo behind the dashboard (optional, also git-ignored).
+   You can add a background photo later from the dashboard. It's stored in your database, not in the code.
 
 2. **Sign in to Cloudflare** and note your account ID.
    ```bash
@@ -96,9 +101,10 @@ Cloudflare can build and deploy straight from your fork, so you never deploy by 
 1. Do the setup above once, so the Worker, its database, its lock and its secrets exist.
 2. In the Cloudflare dashboard, open the Worker, go to **Settings → Builds** and connect your GitHub fork.
 3. Set:
-   - **Root directory:** `worker`
-   - **Build command:** `node ../build.mjs`
-   - **Deploy command:** `npx wrangler deploy`
+   - **Root directory:** leave blank (the top of the repo)
+   - **Build command:** `node build.mjs`
+   - **Deploy command:** `npx wrangler deploy --config worker/wrangler.jsonc`
+   - **Branch control:** production branch `main`, and untick non-production branch builds (preview links are off, so they can't deploy)
 4. Under **Build variables**, add:
 
    | Variable | Value |
@@ -111,7 +117,21 @@ Cloudflare can build and deploy straight from your fork, so you never deploy by 
    | `ACCESS_TEAM` | only if you use Cloudflare Access |
    | `ACCESS_AUD` | only if you use Cloudflare Access |
 
-The build writes `wrangler.jsonc` from these. Each push to your production branch then deploys, and your data and secrets stay as they are.
+The build writes `wrangler.jsonc` from these. Each push or merge to your production branch then deploys, and your data, secrets and background photo stay as they are. The build log says it used `config.example.json`: that only affects `seed.sql`, which a Git build never runs, so your saved config in D1 is untouched.
+
+A good flow is to work on a `develop` branch, open a pull request into `main`, and merge it to deploy.
+
+## Updating an existing install
+
+New versions can add tables. `schema.sql` only creates what's missing, so after pulling a new version run it once against your database:
+
+```bash
+cd worker && npx wrangler d1 execute training-dashboard --remote --file schema.sql
+```
+
+## Ask Claude Code about your training
+
+The repo has four skills in `.claude/skills`: `recovery-check`, `weekly-review`, `plan-my-week` and `fuel-and-pace`. They read your live dashboard and can't change it. To set them up, create `.env.dashboard` at the top of the repo (it's git-ignored) and type in your address and sign-in. The top of [scripts/dashboard.mjs](scripts/dashboard.mjs) shows the lines. With Cloudflare Access, use a service token and add it to your application's policy.
 
 ## Run it locally
 
@@ -139,6 +159,10 @@ npx wrangler dev
 - Workers AI models are smaller than frontier models, and the free tier has a daily allowance. The coach keeps answers short, and planning does not rely on the model.
 - Coaching rules are general guidance, not medical advice.
 - If you show Garmin data, Garmin's brand guidelines ask for attribution. The dashboard adds "Derived in part from Garmin device data" when your device name contains "Garmin".
+
+## Credits
+
+Inspired by the [Athlete AI community](https://www.skool.com/athlete-ai-community).
 
 ## License
 

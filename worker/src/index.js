@@ -4,6 +4,7 @@
 
 import * as C from './coach.js';
 import * as F from './features.js';
+import { readiness, planReview } from './daily.js';
 const ICU = 'https://intervals.icu/api/v1';
 const AI_MODEL = C.AI_MODEL;
 
@@ -78,6 +79,7 @@ async function sync(env, days = 14) {
     }
   }
   await F.syncPower(env).catch(() => {});
+  await F.analyseRides(env, end).catch(() => {}); // the table may not exist until schema.sql is re-run
   const detail = `${acts.length} activities, ${well.length} wellness days`;
   await env.DB.prepare('INSERT OR REPLACE INTO sync (k,at,detail) VALUES (?,?,?)').bind('intervals', new Date().toISOString(), detail).run();
   return detail;
@@ -104,6 +106,7 @@ async function coachNote(env, data) {
   const facts = [
     `Today ${d}. Fitness (CTL) ${t.ctl}, fatigue (ATL) ${t.atl}, form ${t.tsb}. Last 7 days load ${t.load7d}.`,
     `Rides in the last 7 days: ${data.acts.filter(a => a.d > addDays(d, -7)).map(a => `${a.d} ${a.name} ${a.min} min ${a.km} km`).join('; ') || 'none'}.`,
+    `Today's call, already shown to the athlete, so agree with it: ${data.ready.title}. ${data.ready.text} ${data.ready.why.join(' ')}`,
     next ? `Next race: ${next.name} on ${next.date} (${next.goal || ''}).` : '',
     data.health.rhr ? `Resting HR ${data.health.rhr.v} bpm (normal ${data.health.rhr.normal.join('-')}).` : '',
     `Daily rule: ${data.checklist.join(', ')}.${data.nutrition.avoid ? ' Avoids: ' + data.nutrition.avoid + '.' : ''} Food today: ${data.nutrition.totals.kcal} kcal, ${data.nutrition.totals.protein_g} g protein.`
@@ -150,6 +153,8 @@ async function buildData(env) {
   const allWeights = [...weights.results.map(w => ({ d: w.d, v: w.kg, src: 'Weigh-in' })), ...W.filter(w => w.weight).map(w => ({ d: w.d, v: w.weight, src: 'intervals.icu' }))].sort((a, b) => a.d < b.d ? -1 : 1);
   const lastW = allWeights[allWeights.length - 1] || cfg.health?.weight;
   const garminDev = (A.find(a => /garmin/i.test(a.device)) || {}).device || cfg.devices?.garmin || 'Garmin';
+  const seas = await F.season(env), markers = await F.listMarkers(env), gpx = await F.listGpx(env);
+  const recentPlan = (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d <= ? AND status IN ('sent','approved')").bind(addDays(d, -7), d).all()).results;
   const data = {
     ...cfg,
     live: true,
@@ -188,10 +193,14 @@ async function buildData(env) {
       history: [...Array(7)].map((_, i) => { const k = addDays(d, i - 6), rows = food.results.filter(f => f.d === k); return { date: k, logged: rows.length > 0, kcal: sum(rows, 'kcal'), protein_g: sum(rows, 'protein_g') }; })
     },
     checks: Object.fromEntries(checks.results.map(c => [c.item, !!c.done])),
-    ...(await F.season(env)),
-    markers: await F.listMarkers(env),
-    gpx: await F.listGpx(env),
-    easeOff: F.easeOff(W),
+    ...seas,
+    markers,
+    gpx,
+    pace: F.pacePlans(seas.races, gpx, A.filter(a => a.d >= addDays(d, -180)), cfg.zones?.hr || [], d),
+    analysis: await F.listAnalysis(env, d),
+    style: await C.getConfig(env, 'style', null),
+    ready: readiness({ acts: A, wellness: W, plan: recentPlan, markers, races: seas.races, today: d }),
+    review: planReview({ plan: recentPlan, acts: A, today: d }),
     power: await C.getConfig(env, 'power', null),
     planBrief: await C.getConfig(env, 'plan_brief', ''),
     playbook: await (await import('./planner.js')).playbookText(env),
@@ -202,6 +211,26 @@ async function buildData(env) {
     weekly: await env.DB.prepare('SELECT wk,text FROM weekly ORDER BY wk DESC LIMIT 1').first()
   };
   return data;
+}
+
+// ---------- background photo, stored in D1 in chunks (D1 limits statement size) ----------
+const CHUNK = 60000;
+async function getBackground(env) {
+  try {
+    const rows = (await env.DB.prepare("SELECT i, data FROM media WHERE k = 'background' ORDER BY i").all()).results;
+    if (!rows.length) return null;
+    const [type, ...parts] = rows.map(r => r.data);
+    const b64 = parts.join('');
+    return { type, bytes: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) };
+  } catch { return null; }
+}
+async function saveBackground(env, dataUrl) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('Choose a JPEG, PNG or WebP photo');
+  if (m[2].length > 2_800_000) throw new Error('That photo is over 2 MB. Try a smaller one.');
+  const stmts = [env.DB.prepare("DELETE FROM media WHERE k = 'background'"), env.DB.prepare("INSERT INTO media (k, i, data) VALUES ('background', 0, ?)").bind(m[1])];
+  for (let i = 0; i * CHUNK < m[2].length; i++) stmts.push(env.DB.prepare("INSERT INTO media (k, i, data) VALUES ('background', ?, ?)").bind(i + 1, m[2].slice(i * CHUNK, (i + 1) * CHUNK)));
+  await env.DB.batch(stmts);
 }
 
 // ---------- password lock (when Cloudflare Access isn't used) ----------
@@ -220,6 +249,11 @@ async function passwordOk(req, env) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // Background photo lives in D1 (uploaded from the dashboard), not in the repo.
+    if (url.pathname === '/bg.jpg' && (env.ACCESS_AUD || env.DEV === '1' || (env.DASHBOARD_PASSWORD && await passwordOk(req, env)))) {
+      const bg = await getBackground(env);
+      if (bg) return new Response(bg.bytes, { headers: { 'content-type': bg.type, 'cache-control': 'private, max-age=86400' } });
+    }
     // Two ways to lock the dashboard: Cloudflare Access (ACCESS_AUD set) or a password (DASHBOARD_PASSWORD secret).
     if (!env.ACCESS_AUD && env.DEV !== '1') {
       if (!env.DASHBOARD_PASSWORD) return new Response('Locked: set ACCESS_AUD (Cloudflare Access) or the DASHBOARD_PASSWORD secret. See the README.', { status: 503 });
@@ -257,6 +291,7 @@ export default {
           return json(await C.chat(env, today(env), text));
         }
         if (url.pathname === '/api/instructions') { await C.setConfig(env, 'instructions', String(body.text || '').slice(0, 2000)); return json({ ok: true }); }
+        if (url.pathname === '/api/style') return json({ ok: true, style: await F.saveStyle(env, body) });
         if (url.pathname === '/api/plan/preview' && env.DEV === '1') return json(await (await import('./planner.js')).buildWeek(env, String(body.d)));
         if (url.pathname === '/api/notes' && env.DEV === '1') return json({ n: await C.sessionNotes(env, today(env)) });
         if (url.pathname === '/api/weekly') return json({ ok: true, text: await C.weeklySummary(env, today(env)) });
@@ -267,6 +302,8 @@ export default {
         if (url.pathname === '/api/race/gpx') { await F.saveGpx(env, body); return json({ ok: true }); }
         if (url.pathname === '/api/race/pacing') return json({ text: await F.pacing(env, String(body.name), today(env)) });
         if (url.pathname === '/api/marker') { await F.addMarker(env, body); return json({ ok: true, markers: await F.listMarkers(env) }); }
+        if (url.pathname === '/api/background') { try { await saveBackground(env, body.image); return json({ ok: true }); } catch (e) { return json({ error: e.message }, 400); } }
+        if (url.pathname === '/api/background/delete') { await env.DB.prepare("DELETE FROM media WHERE k = 'background'").run(); return json({ ok: true }); }
         if (url.pathname === '/api/leave') { try { return json({ ok: true, leave: await F.saveLeave(env, body) }); } catch (e) { return json({ error: e.message }, 400); } }
         if (url.pathname === '/api/leave/delete') return json({ ok: true, leave: await F.deleteLeave(env, body) });
         if (url.pathname === '/api/marker/remove') { await F.removeMarker(env, Number(body.id)); return json({ ok: true, markers: await F.listMarkers(env) }); }
