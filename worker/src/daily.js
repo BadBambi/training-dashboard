@@ -155,3 +155,75 @@ export function volumeCap(acts, today) {
   const basis = Math.max(last, avg);
   return { last, avg, basis, from, cap: Math.max(150, Math.round(basis * 1.1)) };
 }
+
+// ---------- terrain ----------
+// How much longer a kilometre takes at a given grade, against flat road. A rough fit for a fit amateur:
+// 3% up takes about twice as long, 8% about three and a half times, and descents save at most half.
+export const slope = grade => grade >= 0 ? 1 + 0.3 * grade : Math.max(0.5, 1 + 0.1 * grade);
+
+// ---------- heart-rate drift on a long ride ----------
+// Compares speed per heartbeat in the first and second half, with climbs evened out and the
+// first 10 minutes left out. Wind, heat and stops still show up in it, so it's a guide.
+export function drift({ time = [], heartrate = [], distance = [], altitude = [] }) {
+  const steps = [];
+  let a = 0;
+  // Blocks of about 30 seconds, because grade from one second to the next is mostly noise.
+  for (let i = 1; i < time.length; i++) {
+    if (time[i] - time[a] < 30) continue;
+    const s = time[i] - time[a], m = distance[i] - distance[a];
+    const hr = heartrate.slice(a, i).filter(Boolean);
+    const grade = m > 0 ? Math.max(-15, Math.min(15, ((altitude[i] ?? 0) - (altitude[a] ?? 0)) / m * 100)) : 0;
+    if (time[a] - time[0] >= 600 && s <= 60 && m / s > 1.5 && hr.length) steps.push({ s, m: m * slope(grade), hr: mean(hr) });
+    a = i;
+  }
+  const total = steps.reduce((t, x) => t + x.s, 0);
+  if (total < 3000) return null;
+  let run = 0; const halves = [[], []];
+  for (const x of steps) { halves[run < total / 2 ? 0 : 1].push(x); run += x.s; }
+  const perBeat = h => h.reduce((t, x) => t + x.m, 0) / h.reduce((t, x) => t + x.hr * x.s / 60, 0);
+  const hrOf = h => Math.round(h.reduce((t, x) => t + x.hr * x.s, 0) / h.reduce((t, x) => t + x.s, 0));
+  const pct = Math.round((1 - perBeat(halves[1]) / perBeat(halves[0])) * 1000) / 10;
+  return { pct, hr: halves.map(hrOf), mins: Math.round(total / 60), verdict: pct < 5 ? 'Steady' : pct <= 10 ? 'Some drift' : 'Faded' };
+}
+
+// ---------- race pacing by segment ----------
+// Shares the finish time out over the course by how slow each part is, and gives each a heart-rate range.
+const flatKm = (km, elev) => km + 0.02 * elev; // a round trip's climbs and descents together
+export function paceTable({ gpx, goalMins, rides = [], zones = [] }) {
+  if (!gpx?.profile?.length || zones.length < 4) return null;
+  const P = gpx.profile, cost = (from, to) => {
+    let c = 0;
+    for (let i = 1; i < P.length; i++) {
+      const [k0, e0] = P[i - 1], [k1, e1] = P[i], km = Math.min(k1, to) - Math.max(k0, from);
+      if (km > 0 && k1 > k0) c += km * slope((e1 - e0) / ((k1 - k0) * 10));
+    }
+    return c;
+  };
+  const end = P[P.length - 1][0], all = cost(0, end);
+  let mins = goalMins, basis = 'your goal time';
+  if (!mins) {
+    const speeds = rides.filter(a => a.sport === 'bike' && a.km && a.min >= 60).sort((a, b) => b.min - a.min).slice(0, 5).map(a => flatKm(a.km, a.elev || 0) / a.min).sort((a, b) => a - b);
+    if (speeds.length < 3) return null;
+    mins = Math.round(all / speeds[Math.floor(speeds.length / 2)]);
+    basis = `an estimate from your ${speeds.length} longest rides`;
+  }
+  const cuts = [];
+  let at = 0;
+  for (const c of gpx.climbs || []) {
+    if (c.from - at > 2) cuts.push({ from: at, to: c.from, kind: 'rolling' });
+    const from = c.from - at > 2 ? c.from : at;
+    if (c.to > from) { cuts.push({ from, to: Math.min(c.to, end), kind: 'climb', grade: c.grade, gain: c.gain }); at = Math.min(c.to, end); }
+  }
+  if (end - at > 0.5) cuts.push({ from: at, to: end, kind: 'rolling' }); else if (cuts.length) cuts[cuts.length - 1].to = end;
+  if (cuts.length === 1) { const s = cuts[0]; cuts.splice(0, 1, ...[0, 1, 2].map(i => ({ ...s, from: s.from + (s.to - s.from) * i / 3, to: s.from + (s.to - s.from) * (i + 1) / 3 }))); }
+  // Up to four hours: mostly Z3 with Z4 on climbs. Longer than that: one zone lower.
+  const long = mins > 240, z = i => [zones[i - 2] + 1, zones[i - 1]]; // heart-rate range of zone i
+  let clock = 0;
+  const segments = cuts.map(s => {
+    const m = mins * cost(s.from, s.to) / all;
+    clock += m;
+    const zone = s.kind === 'climb' ? (long ? 3 : 4) : (long ? 2 : 3);
+    return { from: Math.round(s.from * 10) / 10, to: Math.round(s.to * 10) / 10, kind: s.kind, grade: s.grade ?? null, mins: Math.round(m), at: Math.round(clock), kmh: Math.round((s.to - s.from) / m * 600) / 10, zone, hr: z(zone) };
+  });
+  return { mins: Math.round(mins), basis, segments };
+}

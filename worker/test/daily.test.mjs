@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { readiness, planReview, plannedZones, volumeCap } from '../src/daily.js';
+import { readiness, planReview, plannedZones, volumeCap, drift, slope, paceTable } from '../src/daily.js';
 import { buildWeek, rideMins } from '../src/planner.js';
 import { proposeWeek } from '../src/coach.js';
+import { saveStyle } from '../src/features.js';
 
 const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const today = '2027-02-01'; // a Monday
@@ -132,4 +133,49 @@ test('at five hours a week the key sessions and the long ride survive the cap', 
   const { week } = await buildWeek(makeEnv(acts), today);
   assert.equal(week.filter(x => /Tempo|Hill strength/.test(x.name)).length, 2);
   assert.ok(week.some(x => x.name === 'Long ride'));
+});
+
+// ---------- part 2: drift, pacing, coaching style ----------
+const streams = hrAt => { const s = { time: [], heartrate: [], distance: [], altitude: [] }; for (let t = 0; t <= 7200; t++) { s.time.push(t); s.heartrate.push(hrAt(t)); s.distance.push(t * 7); s.altitude.push(100); } return s; };
+test('drift is near zero on an even ride and rises when heart rate climbs at the same speed', () => {
+  assert.equal(drift(streams(() => 135)).verdict, 'Steady');
+  const d = drift(streams(t => t < 3900 ? 130 : 146));
+  assert.ok(d.pct > 10 && d.pct < 12, `${d.pct}`);
+  assert.equal(d.verdict, 'Faded');
+});
+test('a climb in the second half is not mistaken for drift', () => {
+  const s = streams(() => 140); let dist = 0, alt = 100;
+  for (let t = 0; t <= 7200; t++) { const up = t > 3900; dist += up ? 7 / slope(5) : 7; alt += up ? 7 / slope(5) * 0.05 : 0; s.distance[t] = dist; s.altitude[t] = alt; }
+  assert.ok(Math.abs(drift(s).pct) < 2, `${drift(s).pct}`);
+});
+test('short or empty rides give no drift figure', () => { assert.equal(drift({}), null); });
+
+const profile = [...Array(101)].map((_, i) => [i / 2, i < 40 ? 100 : i < 60 ? 100 + (i - 40) * 25 : 600]);
+const course = { km: 50, gain: 500, profile, climbs: [{ from: 20, to: 30, gain: 500, grade: 5 }] };
+const hr = [129, 143, 150, 160, 164, 170, 180];
+test('the pace table adds up to the goal and covers the whole course', () => {
+  const p = paceTable({ gpx: course, goalMins: 150, zones: hr });
+  assert.deepEqual(p.segments.map(s => s.kind), ['rolling', 'climb', 'rolling']);
+  assert.equal(p.segments[0].from, 0); assert.equal(p.segments[2].to, 50);
+  assert.ok(Math.abs(p.segments.reduce((s, x) => s + x.mins, 0) - 150) <= 2);
+  assert.ok(p.segments[1].kmh < p.segments[0].kmh);
+  assert.deepEqual(p.segments[1].hr, [151, 160]);
+});
+test('without a goal it estimates from long rides, or says nothing', () => {
+  assert.equal(paceTable({ gpx: course, zones: hr }), null);
+  const rides = [120, 150, 180].map(min => ({ sport: 'bike', min, km: min * 0.4, elev: 0 }));
+  assert.match(paceTable({ gpx: course, rides, zones: hr }).basis, /estimate/);
+});
+test('climbs that touch the start, the finish or each other leave no gaps', () => {
+  const g = { ...course, climbs: [{ from: 0.5, to: 10, gain: 60, grade: 3 }, { from: 10, to: 30, gain: 500, grade: 3 }, { from: 45, to: 50, gain: 60, grade: 3 }] };
+  const s = paceTable({ gpx: g, goalMins: 200, zones: hr }).segments;
+  assert.equal(s[0].from, 0); assert.equal(s.at(-1).to, 50);
+  for (let i = 1; i < s.length; i++) assert.equal(s[i].from, s[i - 1].to);
+});
+test('the one-hard-session style is followed by the planner', async () => {
+  const acts = [1, 8, 15, 22].flatMap(b => [0, 2, 4].map(k => ride(b + k, 160)));
+  const env = makeEnv(acts);
+  await saveStyle(env, { keys: '1', tone: 'push' });
+  const { week } = await buildWeek(env, today);
+  assert.equal(week.filter(x => /Tempo|Hill strength/.test(x.name)).length, 1);
 });

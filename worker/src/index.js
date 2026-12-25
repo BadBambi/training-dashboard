@@ -79,6 +79,7 @@ async function sync(env, days = 14) {
     }
   }
   await F.syncPower(env).catch(() => {});
+  await F.analyseRides(env, end).catch(() => {}); // the table may not exist until schema.sql is re-run
   const detail = `${acts.length} activities, ${well.length} wellness days`;
   await env.DB.prepare('INSERT OR REPLACE INTO sync (k,at,detail) VALUES (?,?,?)').bind('intervals', new Date().toISOString(), detail).run();
   return detail;
@@ -152,7 +153,7 @@ async function buildData(env) {
   const allWeights = [...weights.results.map(w => ({ d: w.d, v: w.kg, src: 'Weigh-in' })), ...W.filter(w => w.weight).map(w => ({ d: w.d, v: w.weight, src: 'intervals.icu' }))].sort((a, b) => a.d < b.d ? -1 : 1);
   const lastW = allWeights[allWeights.length - 1] || cfg.health?.weight;
   const garminDev = (A.find(a => /garmin/i.test(a.device)) || {}).device || cfg.devices?.garmin || 'Garmin';
-  const seas = await F.season(env), markers = await F.listMarkers(env);
+  const seas = await F.season(env), markers = await F.listMarkers(env), gpx = await F.listGpx(env);
   const recentPlan = (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d <= ? AND status IN ('sent','approved')").bind(addDays(d, -7), d).all()).results;
   const data = {
     ...cfg,
@@ -194,7 +195,10 @@ async function buildData(env) {
     checks: Object.fromEntries(checks.results.map(c => [c.item, !!c.done])),
     ...seas,
     markers,
-    gpx: await F.listGpx(env),
+    gpx,
+    pace: F.pacePlans(seas.races, gpx, A.filter(a => a.d >= addDays(d, -180)), cfg.zones?.hr || [], d),
+    analysis: await F.listAnalysis(env, d),
+    style: await C.getConfig(env, 'style', null),
     ready: readiness({ acts: A, wellness: W, plan: recentPlan, markers, races: seas.races, today: d }),
     review: planReview({ plan: recentPlan, acts: A, today: d }),
     power: await C.getConfig(env, 'power', null),
@@ -287,6 +291,7 @@ export default {
           return json(await C.chat(env, today(env), text));
         }
         if (url.pathname === '/api/instructions') { await C.setConfig(env, 'instructions', String(body.text || '').slice(0, 2000)); return json({ ok: true }); }
+        if (url.pathname === '/api/style') return json({ ok: true, style: await F.saveStyle(env, body) });
         if (url.pathname === '/api/plan/preview' && env.DEV === '1') return json(await (await import('./planner.js')).buildWeek(env, String(body.d)));
         if (url.pathname === '/api/notes' && env.DEV === '1') return json({ n: await C.sessionNotes(env, today(env)) });
         if (url.pathname === '/api/weekly') return json({ ok: true, text: await C.weeklySummary(env, today(env)) });

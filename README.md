@@ -11,8 +11,8 @@ It pulls your rides from [intervals.icu](https://intervals.icu), plans your week
 - **Health:** resting heart rate, weight and heart-rate zones.
 - **Workouts:** a proposed week of heart-rate workouts that you approve before anything is sent, held to about 10% more riding than you've been doing, planned against done, feedback (RPE and feel), power bests once you ride with watts, and a year in review.
 - **Nutrition:** type a meal in plain words and Workers AI estimates the macros against your targets.
-- **Race plan:** season timeline, race-day card with GPX elevation profile, pacing advice, a 16-day forecast, a fuelling plan, and travel and rest days.
-- **Coach:** chat, standing instructions, the coaching rules, and a weekly patterns summary.
+- **Race plan:** season timeline, race-day card with GPX elevation profile, pacing advice, a pace table by segment, a 16-day forecast, a fuelling plan with its maths, and travel and rest days.
+- **Coach:** chat, standing instructions, your coaching style, the coaching rules, and a weekly patterns summary.
 - **Phone:** install it on your home screen as a web app.
 
 ## How it works
@@ -128,6 +128,10 @@ New versions can add tables. `schema.sql` only creates what's missing, so after 
 ```bash
 cd worker && npx wrangler d1 execute training-dashboard --remote --file schema.sql
 ```
+
+## Ask Claude Code about your training
+
+The repo has four skills in `.claude/skills`: `recovery-check`, `weekly-review`, `plan-my-week` and `fuel-and-pace`. They read your live dashboard and can't change it. To set them up, create `.env.dashboard` at the top of the repo (it's git-ignored) and type in your address and sign-in. The top of [scripts/dashboard.mjs](scripts/dashboard.mjs) shows the lines. With Cloudflare Access, use a service token and add it to your application's policy.
 
 ## Run it locally
 

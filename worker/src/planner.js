@@ -88,7 +88,7 @@ export async function buildWeek(env, today) {
   const ctl = w?.ctl || 30;
   const recent = (await env.DB.prepare('SELECT id,d,sport,name,min,load,zones,rpe,feel FROM activities WHERE d > ?').bind(addDays(today, -28)).all()).results;
   const avgH = recent.reduce((s, a) => s + (a.min || 0), 0) / 60 / 4;
-  const vol = volumeCap(recent, today);
+  const vol = volumeCap(recent, today), style = await getConfig(env, 'style', null);
   // Start from what was really done: after a week mostly missed, key sessions go back to their starting size.
   const sentPlan = (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d < ? AND status = 'sent'").bind(addDays(today, -7), today).all()).results;
   const review = planReview({ plan: sentPlan, acts: recent, today });
@@ -147,6 +147,8 @@ export async function buildWeek(env, today) {
     });
     // Never two hard days in a row: if a race or key day sits next to another hard day, make the later one easy.
     for (let i = 1; i < week.length; i++) if (hard(week[i]) && hard(week[i - 1])) week[i] = { d: week[i].d, ...S.endurance(enduranceMins), why: 'Moved to an easy day: no two hard days in a row.' };
+    // One hard session a week, if that's the coaching style: keep the first and make the others steady.
+    if (style?.keys === 1) week.filter(x => hard(x) && !x.key).slice(1).forEach(x => Object.assign(x, S.endurance(enduranceMins), { why: 'Steady today: your coaching style is one hard session a week.' }));
     return week;
   };
 

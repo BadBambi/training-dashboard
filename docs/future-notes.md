@@ -38,7 +38,7 @@ Ideas for later versions. See [roadmap.md](roadmap.md) for the build order and w
 
 From the "AI training beginners guide": the jobs a good coach does every day and every week, built into the dashboard.
 
-Part 1 is built: the readiness call, planned against done, the volume cap and the "why" for key sessions. The rest is part 2.
+Built, except for race research and showing where time was lost in a race.
 
 - **Readiness call each morning.** Go hard, go easy or rest, with the reason. Based on the acute to chronic load ratio (7 days against 28, from your own history), plus HRV and resting heart rate trends when they exist, stacked hard days and heart-rate drift. Keep it to one line on a normal day, and give the full reasoning only when something needs attention.
 - **Planned against done.** Each week, compare the approved plan with the rides you actually did: hit, missed, shortened or swapped. Feed that into the next proposed week, so the plan starts from where you really are.

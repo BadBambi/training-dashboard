@@ -103,6 +103,7 @@ pre.log{margin:0;font:13px/1.6 Manrope,sans-serif;white-space:pre-wrap;color:var
 .frow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .frow select,.frow input{font:15px Manrope,sans-serif;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:#fff;padding:8px 10px}
 .frow select option{color:#000}
+.rday{grid-template-columns:2fr 1fr}
 .stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px}.stat b{display:block;font-size:26px;font-weight:600}.stat span{font-size:13px;color:var(--soft)}
 .field{font:15px Manrope,sans-serif;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:#fff;padding:10px;width:100%;box-sizing:border-box;margin-bottom:10px;resize:vertical}
 .chatlog{flex:1;min-height:220px;max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
@@ -127,7 +128,7 @@ section[hidden]{display:none}
  .rail{top:auto;right:0;width:auto;height:64px;flex-direction:row;justify-content:space-around;padding:0 8px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line)}
  .badge{display:none}.rail a span{display:none}
  main{margin-left:0;padding:20px 14px 90px}
- .grid{grid-template-columns:minmax(0,1fr)}.card.c2,.card.c4{grid-column:auto}.card.r2{grid-row:auto}
+ .grid,.rday{grid-template-columns:minmax(0,1fr)}.card.c2,.card.c4{grid-column:auto}.card.r2{grid-row:auto}
  .big{font-size:38px}.tl .mk div{font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.draw{stroke-dashoffset:0}}
@@ -208,6 +209,19 @@ async function forecast(lat, lon) {
 }
 const wxText = w => w ? `${WMO(w.code)}, ${w.lo}–${w.hi}°C, ${w.rain}% rain, wind ${w.wind} km/h ${w.dir}` : '';
 // Carbs per hour by duration and intensity; bottles at about 600 ml an hour.
+// The working behind the fuelling line. Fluid follows the forecast when there is one.
+function fuelMaths(mins, hard, temp) {
+  const h = mins/60, f = fuel(mins, hard), [a, b] = temp == null ? [.4, .8] : temp < 15 ? [.4, .5] : temp <= 25 ? [.5, .65] : [.65, .8];
+  const r = (x, y, dec=0) => n(x,dec) === n(y,dec) ? n(x,dec) : `${n(x,dec)}–${n(y,dec)}`;
+  return [
+    `Carbs: ${n(h,1)} h × ${f.lo}–${f.hi} g = ${r(f.lo*h, f.hi*h)} g${f.hi > 60 ? '. Above 60 g an hour, use a glucose and fructose mix' : ''}`,
+    `Fluid: ${n(h,1)} h × ${a}–${b} L = ${r(a*h, b*h, 1)} L${temp == null ? '' : `, for ${temp}°C`}`,
+    `Sodium: 300–600 mg per litre = ${r(Math.round(a*h*300/50)*50, Math.round(b*h*600/50)*50)} mg. Go higher if you finish rides with salt marks`
+  ].map(x => `<div>${esc(x)}.</div>`).join('') + '<div>These are estimates. Test them on long rides.</div>';
+}
+function paceTableHtml(p) {
+  return `<div class="list">${p.segments.map(s=>`<div><span class="k">km ${n(s.from,1)}–${n(s.to,1)}</span><span>${s.kind === 'climb' ? `Climb${s.grade ? `, ${n(s.grade,1)}%` : ''}` : 'Rolling'} <span class="sub">· Z${s.zone}, ${s.hr[0]}–${s.hr[1]} bpm</span></span><span class="v">${s.mins} min · by ${hm(s.at)}</span></div>`).join('')}</div><p class="sub">Shares out ${hm(p.mins)} (${esc(p.basis)}) by the gradient of each part. Hold Z2 for the first 20 minutes. Heart rate comes first: if it's too high, slow down.</p>`;
+}
 function fuel(mins, hard) {
   if (!mins) return null;
   const h = mins/60, [lo, hi] = mins < 75 ? [0, 30] : mins < 150 ? [hard?50:40, 60] : [hard?70:60, 90];
@@ -274,14 +288,15 @@ let RACE = null;
 function raceDayCard() {
   const r = upcoming.find(x => x.name === RACE) || upcoming[0]; if (!r) return ''; RACE = r.name;
   const g = (D.gpx||{})[r.name], km = g ? g.km : r.km, d = daysTo(r.date);
-  const estH = km ? km / (r.goalTime ? km/ (+r.goalTime.split(':')[0] + (+r.goalTime.split(':')[1]||0)/60) : 22) : null, f = estH ? fuel(estH*60, true) : null;
+  const pace = (D.pace||{})[r.name];
+  const estH = pace ? pace.mins/60 : km ? km / (r.goalTime ? km/ (+r.goalTime.split(':')[0] + (+r.goalTime.split(':')[1]||0)/60) : 22) : null, f = estH ? fuel(estH*60, true) : null;
   return card({t:'Race day', tag: r.moved ? 'Date changed' : `${d} days`, tagc: r.moved ? 'warn' : '', cls:'c4', body:
     `<div class="frow"><select id="rsel" aria-label="Race">${upcoming.map(x=>`<option ${x.name===r.name?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="__new">+ Add a race</option></select>${r.added ? '<button class="btn" id="rdel" style="background:transparent;color:#fff;border:1px solid var(--line)">Remove race</button>' : ''}</div>` +
     raceForm(r) +
-    `<div class="grid" style="grid-template-columns:2fr 1fr;padding:0;gap:14px"><div>${g ? profileSvg(g) + `<div class="sub">${n(g.km,1)} km · ${n(g.gain)} m climbing · ${g.climbs.length} climb${g.climbs.length===1?'':'s'}</div>` : `<div class="sub">Upload the race GPX to see the elevation profile and climbs.</div>`}<div class="frow" style="margin-top:8px"><input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="Race GPX file"><span class="sub" id="gpxmsg"></span></div>
-      <p class="sub" style="margin:10px 0 4px">Pacing</p><div class="quote" id="pacing" style="white-space:pre-line;font-size:14px">Writing pacing advice…</div></div>
+    `<div class="grid rday"><div>${g ? profileSvg(g) + `<div class="sub">${n(g.km,1)} km · ${n(g.gain)} m climbing · ${g.climbs.length} climb${g.climbs.length===1?'':'s'}</div>` : `<div class="sub">Upload the race GPX to see the elevation profile and climbs.</div>`}<div class="frow" style="margin-top:8px"><input type="file" id="gpxfile" accept=".gpx,application/gpx+xml" aria-label="Race GPX file"><span class="sub" id="gpxmsg"></span></div>
+      ${pace ? '<p class="sub" style="margin:10px 0 4px">Pace plan</p>' + paceTableHtml(pace) : ''}<p class="sub" style="margin:10px 0 4px">Pacing</p><div class="quote" id="pacing" style="white-space:pre-line;font-size:14px">Writing pacing advice…</div></div>
       <div><p class="sub" style="margin:0 0 4px">Weather at ${esc(r.venue ? r.venue.place : 'the venue')}${r.venue ? ', start ' + r.venue.start : ''}</p><p class="quote" id="rwx" style="font-size:14px">${d > 15 ? `Forecast opens ${d-15} days from now.` : 'Loading…'}</p>
-      <p class="sub" style="margin:12px 0 4px">Fuelling${estH ? `, about ${hm(estH*60)}` : ''}</p><p class="quote" style="font-size:14px">${f ? esc(f.text) : 'Add the distance or a GPX to plan fuelling.'}</p><p class="sub">${esc(RACEFOOD)} Practise race food on long rides first.</p></div></div>`,
+      <p class="sub" style="margin:12px 0 4px">Fuelling${estH ? `, about ${hm(estH*60)}` : ''}</p><p class="quote" style="font-size:14px">${f ? esc(f.text) : 'Add the distance or a GPX to plan fuelling.'}</p>${f ? `<div class="sub" id="fuelmaths" data-m="${estH*60}">${fuelMaths(estH*60, true)}</div>` : ''}<p class="sub">${esc(RACEFOOD)} Practise race food on long rides first.</p></div></div>`,
     src:'Your race list · GPX profile · Workers AI pacing · Open-Meteo forecast'});
 }
 function markersCard() {
@@ -304,6 +319,21 @@ function reviewWeekCard() {
   return card({t:'Planned against done', tag:`${R.hit} of ${R.total} as planned`, tagc: R.hit/R.total >= 0.6 ? 'ok' : 'warn', cls:'c2', body:
     `<div class="list">${R.items.map(i=>`<div><span class="k">${fd(i.d)}</span><span>${esc(i.name)}${i.note ? ` <span class="sub">· ${esc(i.note)}</span>` : ''}</span><span class="v">${lab[i.status]} · ${i.done ? hm(i.done) : '0h 00'} of ${hm(i.planned)}</span></div>`).join('')}</div><div class="sub">Your next proposed week starts from this.</div>`,
     src:`Approved plan against intervals.icu · ${GARMIN}`});
+}
+
+function driftCard() {
+  const A = (D.analysis||[]).slice(0, 6); if (!A.length) return '';
+  return card({t:'Heart-rate drift', tag:'Long rides', cls:'c2', body:
+    `<div class="list">${A.map(a=>`<div><span class="k">${fd(a.d)}</span><span>${esc(a.name)} <span class="sub">· ${a.hr[0]} then ${a.hr[1]} bpm</span></span><span class="v">${a.verdict} · ${n(a.pct,1)}%</span></div>`).join('')}</div><div class="sub">How much less speed you got per heartbeat in the second half. Under 5% means your endurance held. Over 10% points to pacing, fuel or heat. Wind can skew it.</div>`,
+    src:`Worked out from intervals.icu ride data · ${GARMIN}`});
+}
+function styleCard() {
+  const s = D.style || {}, opt = (v, cur, t) => `<option value="${v}" ${String(cur)===String(v)?'selected':''}>${t}</option>`;
+  const f = (id, v, ph) => `<input id="${id}" class="field" value="${esc(v||'')}" placeholder="${ph}" aria-label="${ph}">`;
+  return card({t:'Coaching style', tag: D.style ? 'Set' : 'Not set', tagc: D.style ? 'ok' : '', cls:'c2', body:
+    `<div class="frow"><select id="stkeys" aria-label="Hard sessions a week">${opt(2, s.keys||2, 'Two hard sessions a week')}${opt(1, s.keys||2, 'One hard session a week')}</select><select id="sttone" aria-label="How the coach talks">${opt('plain', s.tone, 'Short and plain')}${opt('explain', s.tone, 'Explain the reasons')}${opt('push', s.tone, 'Push me')}</select></div>` +
+    f('stadmire', s.admire, 'Coaches or approaches you admire, and why') + f('stenjoy', s.enjoy, 'Sessions you enjoy') + f('stavoid', s.avoid, 'What has not worked for you') +
+    `<button class="btn" id="stsave">Save</button><div class="sub" id="stmsg"></div>`, src:'Saved in your dashboard, used by chat and the weekly plan'});
 }
 
 // ---------- planned workouts (live only) ----------
@@ -372,7 +402,7 @@ S.workouts = () => {
   (LIVE ? planCard() + reviewWeekCard() : '') +
   card({t:'Last 2 weeks', tag:`${recent.length} sessions`, cls:'c2', body: num(recent.reduce((s,a)=>s+a.km,0),1,'km') + `<div class="list">${recent.map(a=>`<div${(D.sessionNotes||{})[a.id] ? ` data-tip="<b>Coach</b><br>${esc(D.sessionNotes[a.id])}"` : ''}><span class="k">${fd(a.d)}</span><span>${esc(a.name)}${(D.sessionNotes||{})[a.id] ? ' <span class="sub">· note</span>' : ''}</span><span class="v">${hm(a.min)} · ${n(a.km,1)} km · ${a.elev} m</span></div>`).join('')}</div>`,
     src:`intervals.icu · ${esc(garminDev)}`}) +
-  (LIVE ? feedbackCard(recent) + powerCard() : '') +
+  (LIVE ? feedbackCard(recent) + driftCard() + powerCard() : '') +
   card({t:`Sport split, ${D.pulled.date.slice(0,4)}`, tag:'By sessions', body: `<div class="chart" id="donut"></div>`, src:'intervals.icu'}) +
   card({t:'Load right now', tag: D.training.loadFlag != null ? `Flag ${D.training.loadFlag} of 100` : `${D.training.acwr ?? '–'}× of 28-day`, tagc:'ok', body: num(D.training.load7d,0,'7-day load') + `<div class="list"><div><span class="k">Fitness</span><span></span><span class="v">${D.training.ctl}</span></div><div><span class="k">Fatigue</span><span></span><span class="v">${D.training.atl}</span></div><div><span class="k">7d vs 28d</span><span></span><span class="v">${D.training.acwr}×</span></div></div>`,
     src:`intervals.icu fitness model · ${GARMIN}`}) +
@@ -428,6 +458,7 @@ S.memory = () => {
   (LIVE ? card({t:'Ask your coach', tag:'Workers AI', cls:'c2 r2', body:`<div class="chatlog" id="chatlog">${(D.chat||[]).map(m=>`<p class="msg ${m.role}">${esc(m.text)}</p>`).join('') || '<p class="sub">Ask anything: rest or train today, how last week went, or "I missed Tuesday, rework my week".</p>'}</div><form id="chatform" class="chatform"><input id="chattext" autocomplete="off" placeholder="Rest or train today?" aria-label="Message your coach"><button class="btn" type="submit">Send</button></form><div class="sub" id="chatmsg"></div>`, src:'Workers AI on your dashboard data · not medical advice'}) +
   card({t:'How your coach plans', tag:'Rules', cls:'c2', body:`<div class="sub" style="white-space:pre-line;font-size:13px;line-height:1.5;max-height:300px;overflow:auto">${esc(D.playbook||'')}</div>`, src:'Built back from your races · your standing instructions come on top'}) +
   card({t:'Standing instructions', tag:'Coach always follows', cls:'c2', body:`<textarea id="instr" rows="4" class="field" placeholder="For example: no hard sessions on Mondays. Long ride on Saturday mornings. Max 90 minutes on weekdays.">${esc(D.instructions||'')}</textarea><button class="btn" id="instrsave">Save</button><div class="sub" id="instrmsg"></div>`, src:'Saved in your dashboard, used by chat and the weekly plan'}) +
+  styleCard() +
   card({t:'Patterns', tag: D.weekly ? `Week of ${fd(D.weekly.wk)}` : 'Every Monday', cls:'c2', body: D.weekly ? `<div class="quote" style="white-space:pre-line">${esc(D.weekly.text)}</div>` : `<div class="sub">A summary of the last 12 weeks arrives every Monday morning.</div><button class="btn" id="weeklynow">Write one now</button>`, src:`Workers AI on 12 weeks from intervals.icu · ${GARMIN}`}) : '') +
   card({t:'Everything your coach knows', tag:'Hover a dot', cls:'c4', body: `<div class="legend"><span><i style="background:var(--acc)"></i>Workouts</span><span><i style="background:var(--acc2)"></i>Notes</span><span><i style="background:#fff"></i>Plans</span></div><canvas id="cloud" aria-label="3D cloud of workouts, notes and plans"></canvas>`, src:'Your config, races and activities'}) +
   card({t:'Goals', tag:'In your words', cls:'c2', body: M.goals.map(g=>`<p class="quote">“${esc(g.q)}”<small>${esc(g.k)}</small></p>`).join(''), src:'Your profile'}) +
@@ -579,7 +610,7 @@ const AFTER = {
       const rd = $('#rdel'); if (rd) rd.onclick = async () => { await post('/api/race/delete', {name: RACE}); RACE = null; location.reload(); };
       $('#gpxfile').onchange = async ev => { const f = ev.target.files[0]; if (!f) return; const m = $('#gpxmsg'); m.textContent = 'Reading…'; try { const g = parseGpx(await f.text()); await post('/api/race/gpx', {race: RACE, ...g}); m.textContent = 'Saved.'; const nd = await getData(); D.gpx = nd.gpx; show(); } catch (e) { m.textContent = 'Could not use that file: ' + e.message; } };
       post('/api/race/pacing', {name: RACE}).then(j => { const el = $('#pacing'); if (el) el.textContent = j.text; }).catch(() => { const el = $('#pacing'); if (el) el.textContent = 'Pacing advice is not available right now.'; });
-      if (r && r.venue && daysTo(r.date) <= 15) forecast(r.venue.lat, r.venue.lon).then(W => { const el = $('#rwx'); if (el) el.textContent = wxText(W[r.date]) || 'No forecast yet.'; }).catch(() => { const el = $('#rwx'); if (el) el.textContent = 'Forecast not available.'; });
+      if (r && r.venue && daysTo(r.date) <= 15) forecast(r.venue.lat, r.venue.lon).then(W => { const el = $('#rwx'); if (el) el.textContent = wxText(W[r.date]) || 'No forecast yet.'; const fm = $('#fuelmaths'); if (fm && W[r.date]) fm.innerHTML = fuelMaths(+fm.dataset.m, true, W[r.date].hi); }).catch(() => { const el = $('#rwx'); if (el) el.textContent = 'Forecast not available.'; });
     }
     const ma = $('#madd'); if (ma) ma.onclick = async () => { try { const r = await post('/api/marker', {kind: $('#mkind').value, from: $('#mfrom').value, to: $('#mto').value, label: $('#mlabel').value}); D.markers = r.markers; show(); } catch (e) { alert(e.message); } };
     const bf = $('#bgfile'); if (bf) bf.onchange = async ev => { const f = ev.target.files[0]; if (!f) return; const m = $('#bgmsg'); m.textContent = 'Uploading…'; try { const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); }); await post('/api/background', {image: url}); m.textContent = 'Saved. Reloading…'; setTimeout(() => location.reload(), 600); } catch (e) { m.textContent = e.message; } };
@@ -599,6 +630,7 @@ const AFTER = {
         if (r.change_plan) { log.insertAdjacentHTML('beforeend', `<p class="msg assistant"><button class="btn" id="rework">Propose a new week</button></p>`); $('#rework').onclick = async ev => { ev.target.disabled = true; ev.target.textContent = 'Planning…'; try { const p = await post('/api/plan/propose', {reason: r.change_request}); D.plan = p.plan; location.hash = '#workouts'; } catch (err) { ev.target.textContent = 'Failed: ' + err.message; } }; }
       } catch (err) { $('#typing').textContent = 'No answer: ' + err.message; $('#typing').removeAttribute('id'); } log.scrollTop = log.scrollHeight; };
     const sv = $('#instrsave'); if (sv) sv.onclick = async () => { try { await post('/api/instructions', {text: $('#instr').value}); D.instructions = $('#instr').value; $('#instrmsg').textContent = 'Saved. The coach uses these from now on.'; } catch (e) { $('#instrmsg').textContent = 'Not saved: ' + e.message; } };
+    const ss = $('#stsave'); if (ss) ss.onclick = async () => { try { const r = await post('/api/style', {keys: $('#stkeys').value, tone: $('#sttone').value, admire: $('#stadmire').value, enjoy: $('#stenjoy').value, avoid: $('#stavoid').value}); D.style = r.style; $('#stmsg').textContent = 'Saved. Your next proposed week follows it.'; } catch (e) { $('#stmsg').textContent = 'Not saved: ' + e.message; } };
     const wn = $('#weeklynow'); if (wn) wn.onclick = async () => { wn.disabled = true; wn.textContent = 'Writing…'; try { const r = await post('/api/weekly', {}); D.weekly = {wk: D.pulled.date, text: r.text}; show(); } catch (e) { wn.textContent = 'Failed: ' + e.message; } };
   }
 };

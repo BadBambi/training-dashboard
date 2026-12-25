@@ -1,6 +1,7 @@
 // Build list items 3 to 6: feedback, ease-off rule, power and year data, races that move,
 // GPX profiles, pacing notes and travel/rest markers.
 import { AI_MODEL, getConfig, setConfig } from './coach.js';
+import { drift, paceTable } from './daily.js';
 
 const ICU = 'https://intervals.icu/api/v1';
 const icuAuth = env => 'Basic ' + btoa('API_KEY:' + env.INTERVALS_API_KEY);
@@ -103,6 +104,45 @@ export async function syncPower(env) {
   await setConfig(env, 'power', { pts, at: new Date().toISOString() });
 }
 
+// ---------- ride analysis: heart-rate drift on rides of 75 minutes or more ----------
+// A few rides per sync, newest first, so one run stays inside the free plan's request limit.
+export async function analyseRides(env, today, limit = 3) {
+  const todo = (await env.DB.prepare("SELECT a.id FROM activities a LEFT JOIN analysis n ON n.id=a.id WHERE n.id IS NULL AND a.sport='bike' AND a.min >= 75 AND a.hr IS NOT NULL AND a.d >= ? ORDER BY a.d DESC LIMIT ?").bind(addDays(today, -42), limit).all()).results;
+  for (const { id } of todo) {
+    const r = await fetch(`${ICU}/activity/${id}/streams.json?types=time,heartrate,distance,altitude`, { headers: { authorization: icuAuth(env) } });
+    if (!r.ok) continue;
+    const streams = Object.fromEntries((await r.json()).map(s => [s.type, s.data || []]));
+    // Rides without enough steady data are saved as null, so they aren't fetched again.
+    await env.DB.prepare('INSERT OR REPLACE INTO analysis (id,data,at) VALUES (?,?,?)').bind(id, JSON.stringify(drift(streams)), new Date().toISOString()).run();
+  }
+}
+// Empty until schema.sql has been run after an update, rather than breaking the page.
+export async function listAnalysis(env, today) {
+  try {
+    const rows = (await env.DB.prepare('SELECT a.id, a.d, a.name, a.min, n.data FROM analysis n JOIN activities a ON a.id=n.id WHERE a.d >= ? ORDER BY a.d DESC').bind(addDays(today, -42)).all()).results;
+    return rows.map(({ data, ...r }) => ({ ...r, ...(JSON.parse(data) || {}), min: r.min })).filter(r => r.pct !== undefined);
+  } catch { return []; }
+}
+
+// ---------- pacing table per race ----------
+export function pacePlans(races, gpx, rides, zones, today) {
+  const out = {};
+  for (const r of races.filter(x => x.date >= today && gpx[x.name])) {
+    const m = /^(\d+):(\d\d)$/.exec(r.goalTime || '');
+    const p = paceTable({ gpx: gpx[r.name], goalMins: m ? +m[1] * 60 + +m[2] : null, rides, zones });
+    if (p) out[r.name] = p;
+  }
+  return out;
+}
+
+// ---------- coaching style: a short interview the planner and the AI both follow ----------
+export async function saveStyle(env, b) {
+  const text = (v, n) => String(v || '').trim().slice(0, n);
+  const style = { keys: +b.keys === 1 ? 1 : 2, tone: ['plain', 'explain', 'push'].includes(b.tone) ? b.tone : 'plain', admire: text(b.admire, 300), enjoy: text(b.enjoy, 300), avoid: text(b.avoid, 300) };
+  await setConfig(env, 'style', style);
+  return style;
+}
+
 // ---------- GPX profile per race ----------
 export async function saveGpx(env, b) {
   const prof = (b.profile || []).slice(0, 600).map(p => [Math.round(+p[0] * 100) / 100, Math.round(+p[1])]).filter(p => isFinite(p[0]) && isFinite(p[1]));
@@ -122,11 +162,13 @@ export async function pacing(env, name, today) {
   const g = (await listGpx(env))[name];
   const cfg = await getConfig(env, 'static', {});
   const w = await env.DB.prepare('SELECT ctl,atl FROM wellness WHERE ctl IS NOT NULL ORDER BY d DESC LIMIT 1').first();
+  const rides = (await env.DB.prepare("SELECT sport,min,km,elev FROM activities WHERE sport='bike' AND d >= ?").bind(addDays(today, -180)).all()).results;
+  const table = pacePlans([r], g ? { [name]: g } : {}, rides, cfg.zones?.hr || [], today)[name];
   const longest = await env.DB.prepare("SELECT name,min,km,elev,hr FROM activities WHERE sport='bike' ORDER BY min DESC LIMIT 3").all();
   const z = cfg.zones || {};
   const r2 = await env.AI.run(AI_MODEL, { max_tokens: 320, messages: [
     { role: 'system', content: `You are a cycling coach giving race-day pacing advice by heart rate (the athlete has no power meter). Zone tops Z1-Z7 in bpm: ${(z.hr || []).join(', ')} (Z3 tempo, Z4 threshold, LTHR ${z.lthr}). A race longer than 90 minutes is ridden mostly in Z3 with short Z4 on climbs; going into Z5 or above should be brief, only to hold a wheel or crest a climb. Priority C races are hard training days, not all-out efforts; B and A races are goals. For a road race with a fast time goal, staying in a fast bunch matters more than solo efforts: advice should be about holding wheels. Write four short bullet points starting with "- ": start, the hardest section, when to hold back, and the finish, plus one bullet on eating${cfg.nutrition?.avoid ? ' (avoiding ' + cfg.nutrition.avoid + ')' : ''}. Use only the facts given. Talk to the athlete as "you".` },
-    { role: 'user', content: `Race: ${r.name} (priority ${r.priority}) on ${r.date}, ${r.km ? r.km + ' km' : 'distance unknown'}${r.goal ? ', goal: ' + r.goal : ''}.${r.reasoning ? ' The athlete says how to treat this race: "' + r.reasoning + '". Follow that.' : ''} ${g ? `Course from GPX: ${g.km} km, ${g.gain} m climbing; climbs: ${g.climbs.map(c => `km ${c.from}-${c.to} +${c.gain} m at ${c.grade}%`).join('; ')}.` : 'No course profile uploaded.'}
+    { role: 'user', content: `Race: ${r.name} (priority ${r.priority}) on ${r.date}, ${r.km ? r.km + ' km' : 'distance unknown'}${r.goal ? ', goal: ' + r.goal : ''}.${r.reasoning ? ' The athlete says how to treat this race: "' + r.reasoning + '". Follow that.' : ''} ${g ? `Course from GPX: ${g.km} km, ${g.gain} m climbing; climbs: ${g.climbs.map(c => `km ${c.from}-${c.to} +${c.gain} m at ${c.grade}%`).join('; ')}.` : 'No course profile uploaded.'}${table ? ` Pacing table the athlete already sees, so agree with it: ${table.segments.map(s => `km ${s.from}-${s.to} ${s.kind}, Z${s.zone}, ${s.mins} min`).join('; ')}.` : ''}
 HR zone tops Z1-Z7: ${(z.hr || []).join(', ')}, LTHR ${z.lthr}, max ${z.maxHr}. Fitness (CTL) ${w?.ctl?.toFixed(1)}. Longest rides: ${longest.results.map(a => `${a.name} ${a.min} min ${a.km} km ${a.elev} m avg HR ${a.hr}`).join('; ')}.` }
   ] });
   const text = String(r2.response || '').trim().slice(0, 1200);

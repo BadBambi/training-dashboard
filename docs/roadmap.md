@@ -11,8 +11,9 @@ Each piece is one feature branch, merged into `develop`, then a pull request int
 | Dashboard with training, health, food and races in one place | Built | `main` |
 | Installs on a phone's home screen | Built | `main` |
 | Chat with a coach that knows your data, goals and races | Built | `main` |
-| Readiness call, planned against done, weekly volume cap | Built, part 1 | `feature/daily-coach` |
-| Fuel and pace maths, ride analysis, coaching style, Claude Code skills | Next, part 2 | `feature/daily-coach` |
+| Readiness call, planned against done, weekly volume cap | Built | `feature/daily-coach` |
+| Pace table and fuel maths, heart-rate drift, coaching style, Claude Code skills | Built | `feature/daily-coach` |
+| Where time went in a race, and course research per race | Later | |
 | Health module: lab results, scorecard, three changes at a time | Scoped | `feature/longevity-coach` |
 | Strength module | Planned | `feature/strength` |
 | Coach on Telegram, with a morning brief | Planned | `feature/telegram-coach` |

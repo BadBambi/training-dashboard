@@ -20,6 +20,7 @@ This repo is a training dashboard that runs on the user's own Cloudflare account
 - `worker/src/coach.js`: Workers AI prompts (coach note, chat, week adjustments).
 - `worker/src/features.js`: races, time off, markers, GPX, pacing, power.
 - `docs/roadmap.md`: what's built, what's next, and which branch each piece belongs on.
+- `scripts/dashboard.mjs`: read-only access to a live dashboard, used by the skills in `.claude/skills`. It reads `.env.dashboard`, which you must never open.
 - `worker/schema.sql`: every table. It only creates what's missing, so it's safe to re-run.
 
 ## Checking a change

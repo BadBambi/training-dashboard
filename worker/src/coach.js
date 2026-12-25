@@ -2,7 +2,7 @@
 // chat, standing instructions, a note per synced session and a weekly pattern summary.
 // No power meter data exists, so workouts use heart-rate zones (intervals.icu "HR" / "LTHR" steps).
 
-import { season } from './features.js';
+import { season, listAnalysis } from './features.js';
 import { planReview, reviewLine } from './daily.js';
 const ICU = 'https://intervals.icu/api/v1';
 export const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -28,11 +28,14 @@ export function athleteLine(cfg) {
   const bits = [a.sex, a.birthYear ? 'born ' + a.birthYear : '', a.weightKg ? a.weightKg + ' kg' : ''].filter(Boolean).join(', ');
   return `Athlete: ${bits || 'adult'}${a.sports ? ', ' + a.sports : ''}${a.location?.place ? ', based near ' + a.location.place : ''}. ${a.device ? 'Records with ' + a.device + '. ' : ''}${a.powerMeter ? 'Has a power meter, but plans are written by heart rate so they work on any bike.' : 'Heart rate only: there is no power meter, so prescribe by heart rate.'}`;
 }
+const TONE = { plain: 'short and plain', explain: 'with the reasoning explained', push: 'direct and demanding, but never past a warning sign' };
+export const styleLine = s => !s ? '' : `How the athlete wants to be coached: ${TONE[s.tone]}; ${s.keys === 1 ? 'one hard session' : 'two hard sessions'} a week.${s.admire ? ` Coaches or approaches they admire: ${s.admire}.` : ''}${s.enjoy ? ` Sessions they enjoy: ${s.enjoy}.` : ''}${s.avoid ? ` What has not worked for them: ${s.avoid}.` : ''}`;
 export async function context(env, today) {
   const cfg = { ...(await getConfig(env, 'static', {})), ...(await season(env)) };
   const marks = (await env.DB.prepare('SELECT * FROM markers WHERE d_to >= ? AND d_from <= ?').bind(today, addDays(today, 21)).all()).results;
   const fb = (await env.DB.prepare('SELECT d,name,rpe,feel,notes,my_note FROM activities WHERE d >= ? AND (rpe IS NOT NULL OR feel IS NOT NULL OR my_note IS NOT NULL OR notes IS NOT NULL) ORDER BY d').bind(addDays(today, -21)).all()).results;
-  const instr = await getConfig(env, 'instructions', '');
+  const instr = await getConfig(env, 'instructions', ''), style = await getConfig(env, 'style', null);
+  const drifts = (await listAnalysis(env, today)).slice(0, 4);
   const recent = (await env.DB.prepare('SELECT d,name,min,km,elev,hr,load FROM activities WHERE d >= ? ORDER BY d').bind(addDays(today, -14)).all()).results;
   const w = await env.DB.prepare('SELECT ctl,atl FROM wellness WHERE ctl IS NOT NULL AND d <= ? ORDER BY d DESC LIMIT 1').bind(today).first();
   const phase = (cfg.season?.phases || []).find(p => p.from <= today && p.to >= today);
@@ -59,6 +62,8 @@ export async function context(env, today) {
     fb.length ? `Athlete feedback on recent sessions (RPE 1-10, feel 1 strong to 5 weak): ${fb.map(f => `${f.d} ${f.name}: ${f.rpe ? 'RPE ' + f.rpe : ''}${f.feel ? ' feel ' + f.feel : ''}${f.my_note ? ' "' + f.my_note + '"' : ''}${f.notes ? ' device note "' + f.notes.slice(0, 200) + '"' : ''}`).join('; ')}. Let this shape the next sessions: high RPE or poor feel on easy days means ease off.` : '',
     `Last 14 days: ${recent.map(a => `${a.d} ${a.name} ${a.min} min ${a.km} km ${a.elev} m avg HR ${a.hr ?? '?'} load ${a.load ?? '?'}`).join('; ') || 'no sessions'}.`,
     reviewLine(review),
+    drifts.length ? `Heart-rate drift on long rides (under 5% is steady, over 10% means they faded): ${drifts.map(x => `${x.d} ${x.name} ${x.pct}%`).join('; ')}.` : '',
+    styleLine(style),
     plan.length ? `Planned sessions: ${plan.map(p => `${p.d} ${p.name} ${p.mins} min (${p.status})`).join('; ')}.` : '',
     (cfg.athlete?.notes || []).length ? `Notes from the athlete: ${cfg.athlete.notes.join('; ')}.` : '',
     (cfg.checklist || []).length ? `Daily rules: ${cfg.checklist.join('; ')}.` : '',
