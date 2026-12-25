@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="48" fill="#111827"/>
+  <circle cx="256" cy="235" r="205" fill="#0b1020" stroke="#fff" stroke-width="10"/>
+  <path d="M115 220c18-84 90-137 174-126 54 7 102 42 125 91-66-27-131-15-186 34-43 38-66 85-68 141-35-40-57-86-45-140z" fill="#f59e0b" stroke="#fff" stroke-width="9"/>
+  <path d="M134 188c28-70 94-113 166-105 61 7 101 38 123 83-42-19-84-21-126-4-46 19-83 53-107 99-41-9-60-33-56-73z" fill="#fff"/>
+  <path d="M94 207c24-74 78-126 148-145 54-15 132 2 171 55-23-10-46-15-69-14-67 2-129 30-169 86-28 39-35 83-28 123-39-24-63-62-53-105z" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M145 326c31-45 78-73 126-83l43-9-9 23-34 10c-34 10-70 30-94 58z" fill="#111827" stroke="#fff" stroke-width="8"/>
+  <circle cx="226" cy="338" r="52" fill="#111827" stroke="#fff" stroke-width="8"/>
+  <circle cx="226" cy="338" r="31" fill="#f59e0b" stroke="#111827" stroke-width="7"/>
+  <circle cx="370" cy="338" r="52" fill="#111827" stroke="#fff" stroke-width="8"/>
+  <circle cx="370" cy="338" r="31" fill="#f59e0b" stroke="#111827" stroke-width="7"/>
+  <path d="M226 338l68-86 76 86M294 252l25 86M226 338h144M294 252l-38 86" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="298" cy="238" r="15" fill="#111827" stroke="#fff" stroke-width="6"/>
+  <path d="M292 248c-21 12-31 32-35 51" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M322 254c23 8 35 25 42 43" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+  <path d="M51 455c88-55 174-50 259-5 48 25 96 24 151-5-52 43-110 51-167 30-83-31-160-24-243 25z" fill="#111827" stroke="#fff" stroke-width="8"/>
+  <text x="256" y="454" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="82" font-style="italic" fill="#f59e0b" stroke="#fff" stroke-width="2" paint-order="stroke">Cycology</text>
+</svg>

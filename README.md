@@ -75,6 +75,11 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
    npx wrangler d1 execute training-dashboard --remote --file seed.sql
    ```
 
+   For existing local databases, run the migration separately:
+   ```bash
+   npx wrangler d1 execute training-dashboard --local --file migration.sql
+   ```
+
 7. **Add your intervals.icu keys as secrets.** Find them in intervals.icu under Settings → Developer Settings: the API key, and your athlete ID (it starts with `i`). Wrangler asks for each value, so they never sit in a file. Without them, sync and sending workouts won't work.
    ```bash
    npx wrangler secret put INTERVALS_API_KEY
@@ -88,6 +93,17 @@ Browser ──▶ your lock (password or Cloudflare Access) ──▶ Worker
    Open your hostname, sign in, and tap **Sync now** to pull a year of history.
 
 After the first install your config lives in D1. Add races, leave and public holidays, travel and rest days in the dashboard. Re-running the `seed.sql` step replaces the saved config with your `config.json`, so only do it on purpose.
+
+## Strava connection
+
+Create a Strava API application at https://www.strava.com/settings/api. Set its Authorization Callback Domain to your dashboard hostname (or `localhost` for local development), then add the credentials as Worker secrets:
+
+```bash
+npx wrangler secret put STRAVA_CLIENT_ID
+npx wrangler secret put STRAVA_CLIENT_SECRET
+```
+
+Sign in to the dashboard and choose **Connect Strava**. The app imports up to one year of activities and stores Strava tokens per account.
 
 ## Deploy on every push (optional)
 

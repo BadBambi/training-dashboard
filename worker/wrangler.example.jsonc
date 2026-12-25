@@ -15,8 +15,8 @@
   // CHANGE: database_id from `npx wrangler d1 create training-dashboard`
   "d1_databases": [{ "binding": "DB", "database_name": "training-dashboard", "database_id": "YOUR_D1_DATABASE_ID" }],
   "ai": { "binding": "AI" },
-  // Sync intervals.icu every 3 hours; weekly patterns summary on Mondays (UTC)
-  "triggers": { "crons": ["15 */3 * * *", "0 4 * * 1"] },
+  // Sync integrations hourly; weekly patterns summary on Mondays (UTC)
+  "triggers": { "crons": ["15 * * * *", "0 4 * * 1"] },
   "vars": {
     // CHANGE: minutes ahead of UTC for your time zone (120 = UTC+2, -300 = UTC-5)
     "TZ_OFFSET_MIN": "0",

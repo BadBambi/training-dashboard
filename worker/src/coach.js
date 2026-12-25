@@ -17,8 +17,18 @@ async function ai(env, messages, opts = {}) {
   return (typeof r.response === 'object' && r.response !== null ? JSON.stringify(r.response) : String(r.response || '')).trim();
 }
 
-export const getConfig = async (env, k, dflt = null) => { const r = await env.DB.prepare('SELECT v FROM config WHERE k=?').bind(k).first(); return r ? JSON.parse(r.v) : dflt; };
-export const setConfig = (env, k, v) => env.DB.prepare('INSERT OR REPLACE INTO config (k,v) VALUES (?,?)').bind(k, JSON.stringify(v)).run();
+const configKey = (env, k) => env.__userId ? `u:${env.__userId}:${k}` : k;
+export const getConfig = async (env, k, dflt = null) => {
+  const key = configKey(env, k);
+  const r = await env.DB.prepare('SELECT v FROM config WHERE k=?').bind(key).first();
+  if (r) return JSON.parse(r.v);
+  if (env.__userId && k === 'static') {
+    const seed = await env.DB.prepare("SELECT v FROM config WHERE k='static'").first();
+    if (seed) { await env.DB.prepare('INSERT OR REPLACE INTO config (k,v) VALUES (?,?)').bind(key, seed.v).run(); return JSON.parse(seed.v); }
+  }
+  return dflt;
+};
+export const setConfig = (env, k, v) => env.DB.prepare('INSERT OR REPLACE INTO config (k,v) VALUES (?,?)').bind(env.__userId ? `u:${env.__userId}:${k}` : k, JSON.stringify(v)).run();
 
 // One short block of facts every AI call shares, built from D1 only.
 // One line about the athlete, from config.athlete.
@@ -121,9 +131,9 @@ export async function proposeWeek(env, today, reason = '') {
     if (Object.keys(byDay).length >= 5) sessions = sessions.map(x => { const g = byDay[x.d]; if (!g) return x; const steps = ['WeightTraining', 'Walk', 'Rest'].includes(g.sport) ? '' : cleanSteps(g.steps); return { d: x.d, name: String(g.name || x.name).slice(0, 80), sport: g.sport || x.sport, mins: Math.round(stepMins(steps)) || +g.mins || 0, why: String(g.why || '').slice(0, 300), steps }; });
   }
   const now = new Date().toISOString();
-  await env.DB.prepare("DELETE FROM plan WHERE status='proposed'").run();
-  const rows = sessions.map(x => env.DB.prepare('INSERT INTO plan (d,name,sport,mins,text,why,status,at) VALUES (?,?,?,?,?,?,?,?)')
-    .bind(x.d, x.name, x.sport, x.mins || null, x.steps || '', x.why || '', 'proposed', now));
+  await env.DB.prepare("DELETE FROM plan WHERE status='proposed' AND (user_id=? OR user_id IS NULL)").bind(env.__userId || 'legacy').run();
+  const rows = sessions.map(x => env.DB.prepare('INSERT INTO plan (d,user_id,name,sport,mins,text,why,status,at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(x.d, env.__userId || 'legacy', x.name, x.sport, x.mins || null, x.steps || '', x.why || '', 'proposed', now));
   if (rows.length) await env.DB.batch(rows);
   await setConfig(env, 'plan_brief', plan.brief);
   return rows.length;
@@ -157,7 +167,7 @@ export async function removePlan(env, id) {
   if (p.status === 'sent') await removeFromIcu(env, p.icu_id);
   await env.DB.prepare("UPDATE plan SET status='rejected' WHERE id=?").bind(id).run();
 }
-export const listPlan = async (env, today) => (await env.DB.prepare("SELECT id,d,name,sport,mins,text,why,status FROM plan WHERE d >= ? AND status IN ('proposed','sent','approved') ORDER BY d, status").bind(addDays(today, -1)).all()).results;
+export const listPlan = async (env, today) => (await env.DB.prepare("SELECT id,d,name,sport,mins,text,why,status FROM plan WHERE d >= ? AND (user_id=? OR user_id IS NULL) AND status IN ('proposed','sent','approved') ORDER BY d, status").bind(addDays(today, -1), env.__userId || 'legacy').all()).results;
 
 // ---------- chat ----------
 export async function chat(env, today, text) {

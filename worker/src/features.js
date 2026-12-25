@@ -16,7 +16,8 @@ export async function season(env) {
   const cfg = await getConfig(env, 'static', {});
   const moved = await getConfig(env, 'race_dates', {});
   const edits = await getConfig(env, 'race_edits', {}), added = await getConfig(env, 'races_added', []);
-  const orig = (cfg.races || []).slice().sort((a, b) => a.date < b.date ? -1 : 1);
+  const deleted = await getConfig(env, 'races_deleted', []);
+  const orig = (cfg.races || []).filter(r => !deleted.includes(r.name)).slice().sort((a, b) => a.date < b.date ? -1 : 1);
   const races = orig.concat(added.map(r => ({ ...r, added: true }))).map(r => ({ ...r, ...(edits[r.name] || {}), date: moved[r.name] || r.date, moved: !!moved[r.name], venue: r.venue || null }))
     .sort((a, b) => a.date < b.date ? -1 : 1);
   let phases = (cfg.season?.phases || []).map(p => ({ ...p }));
@@ -55,6 +56,8 @@ export async function saveRace(env, b) {
 }
 export async function deleteRace(env, name) {
   await setConfig(env, 'races_added', (await getConfig(env, 'races_added', [])).filter(r => r.name !== name));
+  const deleted = await getConfig(env, 'races_deleted', []);
+  if (!deleted.includes(name)) await setConfig(env, 'races_deleted', [...deleted, name]);
 }
 export async function moveRace(env, name, date) {
   const cfg = await getConfig(env, 'static', {});

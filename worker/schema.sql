@@ -1,5 +1,6 @@
-CREATE TABLE IF NOT EXISTS activities (id TEXT PRIMARY KEY, d TEXT, sport TEXT, name TEXT, min INTEGER, km REAL, elev INTEGER, hr INTEGER, load INTEGER, kcal INTEGER, device TEXT, zones TEXT, rpe INTEGER, feel INTEGER, notes TEXT, my_note TEXT, watts INTEGER, eftp INTEGER);
+CREATE TABLE IF NOT EXISTS activities (id TEXT PRIMARY KEY, d TEXT, sport TEXT, name TEXT, min INTEGER, km REAL, elev INTEGER, hr INTEGER, load INTEGER, kcal INTEGER, device TEXT, zones TEXT, rpe INTEGER, feel INTEGER, notes TEXT, my_note TEXT, watts INTEGER, eftp INTEGER, user_id TEXT, source TEXT);
 CREATE INDEX IF NOT EXISTS act_d ON activities(d);
+CREATE INDEX IF NOT EXISTS act_user_d ON activities(user_id,d);
 CREATE TABLE IF NOT EXISTS wellness (d TEXT PRIMARY KEY, ctl REAL, atl REAL, rhr INTEGER, hrv REAL, sleep_s INTEGER, weight REAL);
 CREATE TABLE IF NOT EXISTS routes (id TEXT PRIMARY KEY, pts TEXT, km REAL);
 CREATE TABLE IF NOT EXISTS food (id INTEGER PRIMARY KEY AUTOINCREMENT, d TEXT, at TEXT, text TEXT, kcal REAL, protein_g REAL, carbs_g REAL, fat_g REAL, source TEXT);
@@ -16,3 +17,9 @@ CREATE TABLE IF NOT EXISTS session_notes (id TEXT PRIMARY KEY, text TEXT, at TEX
 CREATE TABLE IF NOT EXISTS weekly (wk TEXT PRIMARY KEY, text TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS markers (id INTEGER PRIMARY KEY AUTOINCREMENT, d_from TEXT, d_to TEXT, kind TEXT, label TEXT);
 CREATE TABLE IF NOT EXISTS race_gpx (race TEXT PRIMARY KEY, km REAL, gain INTEGER, profile TEXT, climbs TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password_hash TEXT,name TEXT,provider TEXT,created_at TEXT);
+CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS strava_connections (user_id TEXT PRIMARY KEY,athlete_id TEXT,access_token TEXT,refresh_token TEXT,expires_at INTEGER,scope TEXT,connected_at TEXT);
+CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at TEXT NOT NULL);
+UPDATE activities SET user_id='legacy' WHERE user_id IS NULL;
+UPDATE activities SET source='intervals' WHERE source IS NULL;

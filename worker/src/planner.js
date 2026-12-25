@@ -87,7 +87,7 @@ export async function buildWeek(env, today) {
   // Taper before B and A races
   const nextBA = races.find(r => r.date >= start && r.priority !== 'C');
   const taperDays = nextBA ? dayDiff(start, nextBA.date) : 99;
-  const taper = taperDays >= 0 && taperDays <= 10;
+  const taper = taperDays >= 0 && taperDays <= (nextBA?.priority === 'A' ? 14 : 10);
   if (taper) hours *= 0.6;
 
   const leave = (cfg.leave || []).concat((cfg.leaveIdeas || []).filter(l => l.booked));
@@ -111,19 +111,47 @@ export async function buildWeek(env, today) {
     camp: S.backToBack(dowOf(start) % 3 === 2 ? 150 : 210)
   }[key]);
 
-  // Fill a Mon-Sun template, then move the long ride onto leave days if the weekend is taken.
+  // Fill a Mon-Sun template, then overlay races, rest, taper and post-race recovery.
+  const templateEnabled = cfg.training?.program === 'advancedHR';
+  const templateWeek = ((weekNo - 1) % ADVANCED_HR_TEMPLATE.length + ADVANCED_HR_TEMPLATE.length) % ADVANCED_HR_TEMPLATE.length;
+  const template = ADVANCED_HR_TEMPLATE[templateWeek];
+  const templateHours = template.reduce((sum, m) => sum + (m || 0), 0) / 60;
+  const templateScale = templateEnabled ? Math.max(0.65, Math.min(1.15, hours / Math.max(1, templateHours))) : 1;
+  const tm = (m, floor = 30) => Math.round(Math.max(floor, (m || 0) * templateScale) / 15) * 15;
+  const templateSession = dw => {
+    const m = template[dw] || 0;
+    if (!m) return dw === 0 ? S.strength(recovery ? 30 : 45) : S.rest();
+    if (dw === 0) return { d: '', name: 'Easy run or shuffle', sport: 'Run', mins: tm(m, 20), steps: '', why: 'Proven program base: a short low-heart-rate run or walk/run.' };
+    if (dw === 1) return tm(m) < 60 ? S.easy(tm(m)) : S.endurance(tm(m));
+    if (dw === 2) return S.endurance(tm(m), 'MountainBikeRide');
+    if (dw === 3) return templateWeek >= 9 ? S.threshold(2, 12) : S.endurance(tm(m));
+    if (dw === 4) return { d: '', name: 'Easy run or mobility', sport: 'Run', mins: tm(m, 20), steps: '', why: 'Proven program base: easy run, jog/walk or mobility.' };
+    if (dw === 5) return S.endurance(tm(m), 'MountainBikeRide');
+    return S.long(tm(m, 120), templateWeek >= 6 ? 'finish' : '');
+  };
+
   const week = days.map(d => {
     const dw = dowOf(d), m = markOf(d), r = raceOn(d);
     if (r) return { d, ...S.race(r), key: true };
     if (m) return { d, ...(m.kind === 'travel' ? S.walk(30) : S.rest()), why: `${m.kind === 'travel' ? 'Travel' : 'Rest'}: ${m.label}.` };
     if (raceOn(addDays(d, 1))) return { d, ...S.openers() };
-    if (raceOn(addDays(d, -1))) return { d, ...S.easy(45), why: 'Day after a race: easy spin to flush the legs.' };
+
+    const recentRace = races.find(race => { const g = dayDiff(race.date, d); return g > 0 && g <= (race.priority === 'A' ? 7 : race.priority === 'B' ? 5 : 3); });
+    if (recentRace) {
+      const g = dayDiff(recentRace.date, d);
+      if (g === 1) return { d, ...S.easy(30), why: 'Post-race recovery: very easy spin and normal breathing.' };
+      if (g <= 3) return { d, ...S.rest(), why: 'Post-race recovery: no structured load for fresh legs.' };
+      return { d, ...S.endurance(60, 'MountainBikeRide'), why: 'Post-race return: short easy endurance before rebuilding load.' };
+    }
+
     const fam = leave.find(l => l.kind === 'family' && l.from <= d && l.to >= d);
     if (fam) return { d, ...S.walk(45), why: `${fam.label}: a walk keeps the daily rule.` };
+
+    if (templateEnabled) return { d, ...templateSession(dw) };
+
     const key = dw < 5 ? rules.weekday[dw] : rules.weekend[dw - 5];
     const s = pick(key);
-    // A weekday that is leave or a public holiday gets a longer ride instead of an easy one.
-    const nearRace = races.some(r => { const g = dayDiff(d, r.date); return g >= 0 && g <= 3; });
+    const nearRace = races.some(race => { const g = dayDiff(d, race.date); return g >= 0 && g <= 3; });
     if (dw < 5 && isOff(d) && !taper && !nearRace && ['easy', 'walk', 'endurance'].includes(key)) return { d, ...S.endurance(Math.max(enduranceMins, mtbMins), 'MountainBikeRide'), why: 'Day off work: a longer trail ride.' };
     return { d, ...s };
   });
@@ -134,3 +162,20 @@ export async function buildWeek(env, today) {
   const brief = `${ph.name} phase, week ${weekNo} of ${weeksInPhase}${recovery ? ' (lighter week)' : ''}${taper ? `, taper for ${nextBA.name}` : ''}. Target about ${Math.round(week.reduce((s, x) => s + (x.sport === 'WeightTraining' || x.sport === 'Walk' ? 0 : x.mins), 0) / 6) / 10} h on the bike, fitness ${ctl.toFixed(0)} rising about ${rules.ramp} a week.`;
   return { brief, phase: ph.name, week: week.map(({ key, ...x }) => x) };
 }
+
+// Proven 12-week Cape Epic Advanced HR structure: 3 progressive build weeks, then one recovery week.
+// Durations are baseline minutes; buildWeek scales them to current volume and race taper/recovery rules.
+export const ADVANCED_HR_TEMPLATE = [
+  [null, 60, 90, 90, 20, 135, 180],
+  [null, 60, 105, 105, 20, 150, 200],
+  [null, 60, 105, 105, 25, 150, 200],
+  [null, 0, 105, 105, 0, 130, 180],
+  [null, 60, 105, 105, 20, 150, 210],
+  [null, 60, 105, 110, 25, 180, 225],
+  [null, 60, 105, 120, 30, 195, 240],
+  [null, 0, 100, 105, 0, 135, 180],
+  [null, 60, 100, 105, 25, 180, 225],
+  [null, 75, 90, 120, 30, 195, 240],
+  [null, 75, 120, 120, 30, 210, 255],
+  [null, 0, 105, 105, 0, 120, 180]
+];
