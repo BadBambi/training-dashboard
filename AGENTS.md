@@ -19,6 +19,7 @@ This repo is a training dashboard that runs on the user's own Cloudflare account
 - `worker/src/daily.js`: the daily coach's rules: readiness call, planned against done, and the weekly volume cap. No AI and no database, so it's easy to test.
 - `worker/src/coach.js`: Workers AI prompts (coach note, chat, week adjustments).
 - `worker/src/features.js`: races, time off, markers, GPX, pacing, power.
+- `worker/src/strength.js`: the strength screen's lifts, set log and next-weight rules. Sets are kept in the `lifts` table.
 - `docs/roadmap.md`: what's built, what's next, and which branch each piece belongs on.
 - `scripts/dashboard.mjs`: read-only access to a live dashboard, used by the skills in `.claude/skills`. It reads `.env.dashboard`, which you must never open.
 - `worker/schema.sql`: every table. It only creates what's missing, so it's safe to re-run.

@@ -4,6 +4,7 @@
 
 import * as C from './coach.js';
 import * as F from './features.js';
+import * as G from './strength.js';
 import { readiness, planReview } from './daily.js';
 const ICU = 'https://intervals.icu/api/v1';
 const AI_MODEL = C.AI_MODEL;
@@ -155,6 +156,8 @@ async function buildData(env) {
   const garminDev = (A.find(a => /garmin/i.test(a.device)) || {}).device || cfg.devices?.garmin || 'Garmin';
   const seas = await F.season(env), markers = await F.listMarkers(env), gpx = await F.listGpx(env);
   const recentPlan = (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d <= ? AND status IN ('sent','approved')").bind(addDays(d, -7), d).all()).results;
+  const gym = await G.gymDays(env, addDays(d, -7), A), phase = (seas.season.phases || []).find(p => p.from <= d && p.to >= d);
+  const plan = await C.listPlan(env, d);
   const data = {
     ...cfg,
     live: true,
@@ -200,11 +203,12 @@ async function buildData(env) {
     analysis: await F.listAnalysis(env, d),
     style: await C.getConfig(env, 'style', null),
     ready: readiness({ acts: A, wellness: W, plan: recentPlan, markers, races: seas.races, today: d }),
-    review: planReview({ plan: recentPlan, acts: A, today: d }),
+    review: planReview({ plan: recentPlan, acts: A.concat(gym), today: d }),
+    strength: await G.loadStrength(env, { today: d, phase, races: seas.races, plan }),
     power: await C.getConfig(env, 'power', null),
     planBrief: await C.getConfig(env, 'plan_brief', ''),
     playbook: await (await import('./planner.js')).playbookText(env),
-    plan: await C.listPlan(env, d),
+    plan,
     instructions: await C.getConfig(env, 'instructions', ''),
     chat: await C.chatHistory(env),
     sessionNotes: Object.fromEntries((await env.DB.prepare('SELECT id,text FROM session_notes').all()).results.map(r => [r.id, r.text])),
@@ -291,6 +295,12 @@ export default {
           return json(await C.chat(env, today(env), text));
         }
         if (url.pathname === '/api/instructions') { await C.setConfig(env, 'instructions', String(body.text || '').slice(0, 2000)); return json({ ok: true }); }
+        if (url.pathname.startsWith('/api/strength/')) {
+          const d = today(env), what = url.pathname.slice('/api/strength/'.length);
+          const run = { set: () => G.saveSet(env, d, body), 'set/delete': () => G.deleteSet(env, d, body), note: () => G.saveLiftNote(env, body), swap: () => G.swapLift(env, body) }[what];
+          if (!run) return json({ error: 'Not found' }, 404);
+          try { await run(); return json({ ok: true }); } catch (e) { return json({ error: /no such table/.test(e.message) ? 'Run schema.sql on your database first (see Updating in the README)' : e.message }, 400); }
+        }
         if (url.pathname === '/api/style') return json({ ok: true, style: await F.saveStyle(env, body) });
         if (url.pathname === '/api/plan/preview' && env.DEV === '1') return json(await (await import('./planner.js')).buildWeek(env, String(body.d)));
         if (url.pathname === '/api/notes' && env.DEV === '1') return json({ n: await C.sessionNotes(env, today(env)) });
