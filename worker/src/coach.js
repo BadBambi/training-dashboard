@@ -4,6 +4,7 @@
 
 import { season, listAnalysis } from './features.js';
 import { planReview, reviewLine } from './daily.js';
+import { gymDays, strengthLine } from './strength.js';
 const ICU = 'https://intervals.icu/api/v1';
 export const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const icuAuth = env => 'Basic ' + btoa('API_KEY:' + env.INTERVALS_API_KEY);
@@ -44,9 +45,10 @@ export async function context(env, today) {
   const goals = (cfg.memory?.goals || []).map(g => `${g.k}: "${g.q}"`);
   const leave = (cfg.leave || []).filter(l => l.to >= today && l.from <= addDays(today, 21)).map(l => `${l.label} ${l.from} to ${l.to}`);
   const plan = (await env.DB.prepare("SELECT d,name,mins,status FROM plan WHERE d >= ? AND status != 'rejected' ORDER BY d").bind(today).all()).results;
+  const done = (await env.DB.prepare('SELECT id,d,sport,name,min,zones FROM activities WHERE d >= ?').bind(addDays(today, -7)).all()).results;
   const review = planReview({
     plan: (await env.DB.prepare("SELECT d,name,sport,mins,text,status FROM plan WHERE d >= ? AND d < ? AND status = 'sent'").bind(addDays(today, -7), today).all()).results,
-    acts: (await env.DB.prepare('SELECT id,d,sport,name,min,zones FROM activities WHERE d >= ?').bind(addDays(today, -7)).all()).results, today
+    acts: done.concat(await gymDays(env, addDays(today, -7), done)), today
   });
   const z = cfg.zones || {};
   return [
@@ -63,6 +65,7 @@ export async function context(env, today) {
     `Last 14 days: ${recent.map(a => `${a.d} ${a.name} ${a.min} min ${a.km} km ${a.elev} m avg HR ${a.hr ?? '?'} load ${a.load ?? '?'}`).join('; ') || 'no sessions'}.`,
     reviewLine(review),
     drifts.length ? `Heart-rate drift on long rides (under 5% is steady, over 10% means they faded): ${drifts.map(x => `${x.d} ${x.name} ${x.pct}%`).join('; ')}.` : '',
+    await strengthLine(env, today),
     styleLine(style),
     plan.length ? `Planned sessions: ${plan.map(p => `${p.d} ${p.name} ${p.mins} min (${p.status})`).join('; ')}.` : '',
     (cfg.athlete?.notes || []).length ? `Notes from the athlete: ${cfg.athlete.notes.join('; ')}.` : '',
